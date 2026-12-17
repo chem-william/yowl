@@ -3,7 +3,7 @@ extern crate yowl;
 use std::fs;
 
 use yowl::feature::{AtomKind, BondKind, Symbol};
-use yowl::graph::{Atom, Bond, Builder};
+use yowl::graph::{Atom, Bond, Builder, Error};
 use yowl::read::read;
 use yowl::walk::walk;
 use yowl::write::Writer;
@@ -114,12 +114,18 @@ fn special_case_temp_iupac_names() {
 }
 
 #[test]
-#[should_panic(expected = "Conflicting stereochemistry (multiple ")]
 fn invalid_stereochemistry() {
-    let smiles = "C/C(\\F)=C/F";
-    let mut builder = Builder::default();
-    read(smiles, &mut builder, None).unwrap();
-    builder.build().expect("atoms");
+    let cases = [
+        ("C/C(\\F)=C/F", 1),
+        // one of the bonds also belongs to a neighboring stereo double bond
+        ("F/C=C(/F)/C=C/C", 2),
+    ];
+
+    for (smiles, atom_idx) in cases {
+        let mut builder = Builder::default();
+        read(smiles, &mut builder, None).unwrap();
+        assert_eq!(builder.build(), Err(Error::Stereo(atom_idx)), "{smiles}");
+    }
 }
 
 #[test]
@@ -128,6 +134,24 @@ fn valid_stereochemistry() {
     let mut builder = Builder::default();
     read(smiles, &mut builder, None).unwrap();
     builder.build().expect("atoms");
+}
+
+#[test]
+fn same_direction_bonds_of_different_double_bonds() {
+    let all_smiles = [
+        "O=C(/C=C/c1ccccc1)/C=C/c1ccccc1", // Dibenzylideneacetone
+        "C/C=C/C(/C=C/C)/C=C/C",           // three double bonds around an sp3 carbon
+        "C/C=C/N(/C=C/C)/C=C/C",           // three double bonds around a nitrogen
+        "C/C(\\F)=CF",                     // directional bonds at only one end
+        // the `/` bonds around the central double bond belong to the outer ones
+        "C/C=C/C(C)=C(/C=C/C)/C=C/C",
+    ];
+
+    for smiles in all_smiles {
+        let mut builder = Builder::default();
+        read(smiles, &mut builder, None).unwrap();
+        assert!(builder.build().is_ok(), "{smiles}");
+    }
 }
 
 #[test]
@@ -149,6 +173,40 @@ fn counterclockwise_smiles() {
     dbg!(&atoms);
     let _ = walk(atoms, &mut writer);
     dbg!(writer.write());
+}
+
+#[test]
+fn graph_roundtrip_preserves_chirality() {
+    // Expected strings were checked with RDKit to be the same stereoisomer as the input.
+    // The ring closures make `walk` reach the stereocenters from a different neighbor than `read`.
+    let cases = [
+        // no hydrogen, reached from the last of four neighbors
+        ("O1CC[C@](F)(Cl)C1", "O(C[C@@](CC1)(F)Cl)1"),
+        ("O1CC[C@@](F)(Cl)C1", "O(C[C@](CC1)(F)Cl)1"),
+        // no hydrogen, reached from the second neighbor
+        ("O1CC[C@]1(F)Cl", "O([C@@](CC1)(F)Cl)1"),
+        // sulfoxide with an implicit lone pair
+        ("O1CC[S@]1=O", "O([S@@](CC1)=O)1"),
+        // with hydrogen
+        ("O1CC[C@H](F)C1", "O(C[C@H](CC1)F)1"),
+        // not in a ring
+        ("C[C@@](O)(F)Cl", "C[C@@](O)(F)Cl"),
+        // testosterone
+        (
+            "C[C@]12CC[C@H]3[C@H]([C@@H]1CC[C@@H]2O)CCC4=CC(=O)CC[C@]34C",
+            "C[C@]([C@H]([C@@H]([C@H](CC1)[C@@](CCC(C=C(CC2)3)=O)3C)2)CC[C@@H]4O)41",
+        ),
+    ];
+
+    for (smiles, expected) in cases {
+        let mut builder = Builder::default();
+        read(smiles, &mut builder, None).unwrap();
+        let atoms = builder.build().expect("atoms");
+        let mut writer = Writer::default();
+        walk(atoms, &mut writer).expect("walk");
+
+        assert_eq!(writer.write(), expected, "from {smiles}");
+    }
 }
 
 #[test]

@@ -89,6 +89,37 @@ impl AtomKind {
             configuration.replace(new_config);
         }
     }
+
+    /// Keeps the chirality intact when the neighbor at `idx` is written first.
+    ///
+    /// `@` and `@@` depend on the order of the neighbors, so they swap each time
+    /// the neighbor moves past another one. A virtual hydrogen sits in front of
+    /// the rest and counts as one more.
+    ///
+    /// # Panics
+    ///
+    /// Panics if an atom with a virtual hydrogen needs a swap but isn't TH1 or TH2.
+    pub(crate) fn adjust_configuration(&mut self, idx: usize) {
+        let Self::Bracket {
+            hcount,
+            configuration: Some(configuration),
+            ..
+        } = self
+        else {
+            return;
+        };
+
+        let has_hydrogen = hcount.is_some_and(|hcount| !hcount.is_zero());
+        let moves = idx + usize::from(has_hydrogen);
+        if moves % 2 == 1 {
+            *configuration = match *configuration {
+                Configuration::TH1 => Configuration::TH2,
+                Configuration::TH2 => Configuration::TH1,
+                _ if has_hydrogen => unimplemented!("TODO: handle inversion for non-TH"),
+                other => other,
+            };
+        }
+    }
 }
 
 pub const fn elemental_targets(element: Element, charge: Option<Charge>) -> &'static [u8] {
@@ -268,6 +299,36 @@ mod invert {
                 assert_eq!(configuration, Some(Configuration::TH1))
             }
             _ => panic!("expected bracket"),
+        }
+    }
+
+    #[test]
+    fn adjust_configuration() {
+        use Configuration::{TH1, TH2};
+
+        let bracket = |configuration, hcount| AtomKind::Bracket {
+            isotope: None,
+            symbol: Symbol::Star,
+            configuration: Some(configuration),
+            hcount,
+            charge: None,
+            map: None,
+        };
+        // the configuration expected when the neighbor at index 0, 1, 2, ... is written first
+        let cases = [
+            (None, [TH1, TH2, TH1, TH2]),
+            (Some(VirtualHydrogen::H0), [TH1, TH2, TH1, TH2]),
+            (Some(VirtualHydrogen::H1), [TH2, TH1, TH2, TH1]),
+        ];
+
+        for (hcount, expected) in cases {
+            for (idx, expected) in expected.into_iter().enumerate() {
+                let mut kind = bracket(TH1, hcount);
+
+                kind.adjust_configuration(idx);
+
+                assert_eq!(kind, bracket(expected, hcount), "{hcount:?}, index {idx}");
+            }
         }
     }
 
