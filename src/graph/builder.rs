@@ -43,13 +43,18 @@ pub struct Builder {
 impl Builder {
     /// Builds the representation created by using the `Follower` trait
     /// methods.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the bonds of a ring closure are incompatible, if a ring
+    /// is left unclosed, or if directional bonds around a double bond conflict.
     pub fn build(self) -> Result<Vec<Atom>, Error> {
         if let Some(error) = self.errors.into_iter().next() {
             return Err(error);
         }
 
         for (idx, node) in self.graph.iter().enumerate() {
-            node.check_stereo(idx, &self.graph);
+            node.check_stereo(idx, &self.graph)?;
         }
 
         self.graph
@@ -197,11 +202,12 @@ impl Node {
     /// Two bonds in the same direction are fine if both also belong to another
     /// stereo double bond, as in `C/C=C/C(C)=C(/C=C/C)/C=C/C`.
     ///
-    /// # Panics
-    /// Panics if they do contradict each other.
-    fn check_stereo(&self, atom_idx: usize, graph: &[Self]) {
+    /// # Errors
+    /// Returns [`Error::Stereo`] if there are contradicting [`BondKind::Up`] or
+    /// [`BondKind::Down`] bonds.
+    fn check_stereo(&self, atom_idx: usize, graph: &[Self]) -> Result<(), Error> {
         if !self.has_stereo_double_bond(graph) {
-            return;
+            return Ok(());
         }
 
         for direction in [BondKind::Up, BondKind::Down] {
@@ -212,12 +218,12 @@ impl Node {
                 Target::Rnum(..) => true,
             });
 
-            assert!(
-                bonds().count() <= 1 || all_shared,
-                "Conflicting stereochemistry (multiple {direction:?} bonds) \
-                     at atom index {atom_idx}: {self:?}",
-            );
+            if bonds().count() > 1 && !all_shared {
+                return Err(Error::Stereo(atom_idx));
+            }
         }
+
+        Ok(())
     }
 }
 

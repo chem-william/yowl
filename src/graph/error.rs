@@ -6,4 +6,6 @@ pub enum Error {
     Join(usize, usize),
     #[error("rnum error")]
     Rnum(usize),
+    #[error("conflicting directional bonds at atom {0}")]
+    Stereo(usize),
 }

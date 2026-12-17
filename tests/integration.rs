@@ -3,7 +3,7 @@ extern crate yowl;
 use std::fs;
 
 use yowl::feature::{AtomKind, BondKind, Symbol};
-use yowl::graph::{Atom, Bond, Builder};
+use yowl::graph::{Atom, Bond, Builder, Error};
 use yowl::read::read;
 use yowl::walk::walk;
 use yowl::write::Writer;
@@ -114,12 +114,18 @@ fn special_case_temp_iupac_names() {
 }
 
 #[test]
-#[should_panic(expected = "Conflicting stereochemistry (multiple ")]
 fn invalid_stereochemistry() {
-    let smiles = "C/C(\\F)=C/F";
-    let mut builder = Builder::default();
-    read(smiles, &mut builder, None).unwrap();
-    builder.build().expect("atoms");
+    let cases = [
+        ("C/C(\\F)=C/F", 1),
+        // one of the bonds also belongs to a neighboring stereo double bond
+        ("F/C=C(/F)/C=C/C", 2),
+    ];
+
+    for (smiles, atom_idx) in cases {
+        let mut builder = Builder::default();
+        read(smiles, &mut builder, None).unwrap();
+        assert_eq!(builder.build(), Err(Error::Stereo(atom_idx)), "{smiles}");
+    }
 }
 
 #[test]
