@@ -48,12 +48,13 @@ impl Builder {
             return Err(error);
         }
 
+        for (idx, node) in self.graph.iter().enumerate() {
+            node.check_stereo(idx, &self.graph);
+        }
+
         self.graph
             .into_iter()
-            .enumerate()
-            .map(|(idx, node)| {
-                node.check_stereo(idx);
-
+            .map(|node| {
                 let bonds = node
                     .edges
                     .into_iter()
@@ -171,34 +172,51 @@ impl Node {
         self.edges.push(Edge::new(kind, target));
     }
 
-    /// Ensure there’s at most one stereo-directional bond.
+    /// Returns true if one of this atom's double bonds has a `/` or `\` at both
+    /// ends. Without those, the SMILES doesn't say if it's cis or trans.
+    fn has_stereo_double_bond(&self, graph: &[Self]) -> bool {
+        self.edges.iter().any(|edge| match edge.target {
+            Target::Id(tid) => {
+                edge.kind == BondKind::Double
+                    && self.has_directional_bond()
+                    && graph[tid].has_directional_bond()
+            }
+            Target::Rnum(..) => false,
+        })
+    }
+
+    fn has_directional_bond(&self) -> bool {
+        self.edges
+            .iter()
+            .any(|edge| matches!(edge.kind, BondKind::Up | BondKind::Down))
+    }
+
+    /// Checks that the `/` and `\` bonds at a stereo double bond don't contradict
+    /// each other, as they do in `C/C(\F)=C/F`.
+    ///
+    /// Two bonds in the same direction are fine if both also belong to another
+    /// stereo double bond, as in `C/C=C/C(C)=C(/C=C/C)/C=C/C`.
     ///
     /// # Panics
-    /// Panic if there are >=2 [`BondKind::Up`] bonds or >=2 [`BondKind::Down`] bonds.
-    fn check_stereo(&self, atom_idx: usize) {
-        let mut up_count = 0;
-        let mut down_count = 0;
+    /// Panics if they do contradict each other.
+    fn check_stereo(&self, atom_idx: usize, graph: &[Self]) {
+        if !self.has_stereo_double_bond(graph) {
+            return;
+        }
 
-        for edge in &self.edges {
-            match edge.kind {
-                BondKind::Up => {
-                    up_count += 1;
-                    assert!(
-                        up_count <= 1,
-                        "Conflicting stereochemistry (multiple Up bonds) \
-                             at atom index {atom_idx}: {self:?}",
-                    );
-                }
-                BondKind::Down => {
-                    down_count += 1;
-                    assert!(
-                        down_count <= 1,
-                        "Conflicting stereochemistry (multiple Down bonds) \
-                             at atom index {atom_idx}: {self:?}",
-                    );
-                }
-                _ => {}
-            }
+        for direction in [BondKind::Up, BondKind::Down] {
+            let bonds = || self.edges.iter().filter(|edge| edge.kind == direction);
+            let all_shared = bonds().all(|edge| match edge.target {
+                Target::Id(tid) => graph[tid].has_stereo_double_bond(graph),
+                // `build` reports unclosed rings
+                Target::Rnum(..) => true,
+            });
+
+            assert!(
+                bonds().count() <= 1 || all_shared,
+                "Conflicting stereochemistry (multiple {direction:?} bonds) \
+                     at atom index {atom_idx}: {self:?}",
+            );
         }
     }
 }

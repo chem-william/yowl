@@ -131,6 +131,24 @@ fn valid_stereochemistry() {
 }
 
 #[test]
+fn same_direction_bonds_of_different_double_bonds() {
+    let all_smiles = [
+        "O=C(/C=C/c1ccccc1)/C=C/c1ccccc1", // Dibenzylideneacetone
+        "C/C=C/C(/C=C/C)/C=C/C",           // three double bonds around an sp3 carbon
+        "C/C=C/N(/C=C/C)/C=C/C",           // three double bonds around a nitrogen
+        "C/C(\\F)=CF",                     // directional bonds at only one end
+        // the `/` bonds around the central double bond belong to the outer ones
+        "C/C=C/C(C)=C(/C=C/C)/C=C/C",
+    ];
+
+    for smiles in all_smiles {
+        let mut builder = Builder::default();
+        read(smiles, &mut builder, None).unwrap();
+        assert!(builder.build().is_ok(), "{smiles}");
+    }
+}
+
+#[test]
 fn clockwise_smiles() {
     let smiles = "F[C@H](Cl)(Br)";
     let mut builder = Builder::default();
