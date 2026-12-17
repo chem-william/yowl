@@ -113,10 +113,8 @@ fn process_tree_edge<F: Follower>(
     let mut back_bond = None;
     for (idx, out) in child.bonds.drain(..).enumerate().rev() {
         if out.tid == sid {
-            // Stereochemistry inversion on even index
-            if idx % 2 == 0 {
-                child.kind.invert_configuration();
-            }
+            // Stereochemistry inversion on even index taking into account virtual hydrogens
+            child.kind.adjust_configuration(idx);
             back_bond = Some(out);
         } else {
             stack.push((bond.tid, out));

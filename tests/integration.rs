@@ -152,6 +152,40 @@ fn counterclockwise_smiles() {
 }
 
 #[test]
+fn graph_roundtrip_preserves_chirality() {
+    // Expected strings were checked with RDKit to be the same stereoisomer as the input.
+    // The ring closures make `walk` reach the stereocenters from a different neighbor than `read`.
+    let cases = [
+        // no hydrogen, reached from the last of four neighbors
+        ("O1CC[C@](F)(Cl)C1", "O(C[C@@](CC1)(F)Cl)1"),
+        ("O1CC[C@@](F)(Cl)C1", "O(C[C@](CC1)(F)Cl)1"),
+        // no hydrogen, reached from the second neighbor
+        ("O1CC[C@]1(F)Cl", "O([C@@](CC1)(F)Cl)1"),
+        // sulfoxide with an implicit lone pair
+        ("O1CC[S@]1=O", "O([S@@](CC1)=O)1"),
+        // with hydrogen
+        ("O1CC[C@H](F)C1", "O(C[C@H](CC1)F)1"),
+        // not in a ring
+        ("C[C@@](O)(F)Cl", "C[C@@](O)(F)Cl"),
+        // testosterone
+        (
+            "C[C@]12CC[C@H]3[C@H]([C@@H]1CC[C@@H]2O)CCC4=CC(=O)CC[C@]34C",
+            "C[C@]([C@H]([C@@H]([C@H](CC1)[C@@](CCC(C=C(CC2)3)=O)3C)2)CC[C@@H]4O)41",
+        ),
+    ];
+
+    for (smiles, expected) in cases {
+        let mut builder = Builder::default();
+        read(smiles, &mut builder, None).unwrap();
+        let atoms = builder.build().expect("atoms");
+        let mut writer = Writer::default();
+        walk(atoms, &mut writer).expect("walk");
+
+        assert_eq!(writer.write(), expected, "from {smiles}");
+    }
+}
+
+#[test]
 fn smiles_with_single_quotes_are_ignored() {
     let mut writer = Writer::default();
 
