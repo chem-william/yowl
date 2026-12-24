@@ -1,6 +1,8 @@
 #[derive(Debug)]
 pub(crate) struct Scanner<'a> {
-    /// The input SMILES string, assumed to contain only ASCII characters.
+    /// The bytes of the input SMILES string. SMILES is ASCII-only, so a byte
+    /// outside ASCII never matches anything and is reported by the readers as
+    /// an unexpected character at its byte offset.
     buf: &'a [u8],
     /// The current byte offset into the input buffer.
     /// Points to the next byte to be examined.
@@ -8,17 +10,8 @@ pub(crate) struct Scanner<'a> {
 }
 
 impl<'a> Scanner<'a> {
-    /// Create a new Scanner over an ASCII SMILES string
-    ///
-    /// # Panic
-    ///
-    /// Will panic if `input` is not a valid ASCII string.
+    /// Create a new Scanner over a SMILES string
     pub fn new(input: &'a str) -> Self {
-        assert!(
-            input.as_bytes().is_ascii(),
-            "Scanner only supports ASCII input"
-        );
-
         Scanner {
             buf: input.as_bytes(),
             pos: 0,
@@ -31,7 +24,7 @@ impl<'a> Scanner<'a> {
             let b = self.buf[self.pos];
             self.pos += 1;
             if b != b'\'' {
-                // b < 128, so this is safe
+                // a non-ASCII byte becomes a char that no reader accepts
                 return Some(b as char);
             }
             // else it was a quote: skip it and continue
@@ -73,15 +66,19 @@ impl Iterator for Scanner<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::hint::black_box;
-
     use super::*;
 
     #[test]
-    #[should_panic(expected = "Scanner only supports ASCII input")]
-    fn invalid_non_ascii_input() {
-        let scanner = Scanner::new("£");
-        black_box(scanner);
+    fn non_ascii_input() {
+        // `£` is two bytes, neither of which is ASCII
+        let mut scanner = Scanner::new("a£");
+
+        assert_eq!(scanner.pop(), Some('a'));
+        assert_eq!(scanner.cursor(), 1);
+        assert!(!scanner.peek().unwrap().is_ascii());
+        assert!(!scanner.pop().unwrap().is_ascii());
+        assert!(!scanner.pop().unwrap().is_ascii());
+        assert!(scanner.is_done());
     }
 
     #[test]
