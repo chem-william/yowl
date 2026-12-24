@@ -63,31 +63,34 @@ impl AtomKind {
     ///
     /// Panics given a Configuration other than TH1 or TH2.
     pub fn invert_configuration(&mut self) {
-        if let Self::Bracket {
-            hcount,
-            configuration,
+        if !self.try_invert_configuration() {
+            unimplemented!("TODO: handle inversion for non-TH");
+        }
+    }
+
+    /// Does what [`Self::invert_configuration`] does, but returns false and
+    /// leaves the configuration as it is where that one panics.
+    pub(crate) fn try_invert_configuration(&mut self) -> bool {
+        let Self::Bracket {
+            hcount: Some(hcount),
+            configuration: Some(configuration),
             ..
         } = self
-        {
-            let new_config = match configuration {
-                Some(config) => match hcount {
-                    Some(hcount) => {
-                        if hcount.is_zero() {
-                            return;
-                        }
-                        match config {
-                            Configuration::TH1 => Configuration::TH2,
-                            Configuration::TH2 => Configuration::TH1,
-                            _ => unimplemented!("TODO: handle inversion for non-TH"),
-                        }
-                    }
-                    None => return,
-                },
-                None => return,
-            };
+        else {
+            return true;
+        };
 
-            configuration.replace(new_config);
+        if hcount.is_zero() {
+            return true;
         }
+
+        *configuration = match configuration {
+            Configuration::TH1 => Configuration::TH2,
+            Configuration::TH2 => Configuration::TH1,
+            _ => return false,
+        };
+
+        true
     }
 
     /// Keeps the chirality intact when the neighbor at `idx` is written first.
@@ -300,6 +303,38 @@ mod invert {
             }
             _ => panic!("expected bracket"),
         }
+    }
+
+    #[test]
+    fn sp1_h1() {
+        let mut kind = AtomKind::Bracket {
+            isotope: None,
+            symbol: Symbol::Star,
+            configuration: Some(Configuration::SP1),
+            hcount: Some(VirtualHydrogen::H1),
+            charge: None,
+            map: None,
+        };
+        let before = kind;
+
+        assert!(!kind.try_invert_configuration());
+        assert_eq!(kind, before);
+    }
+
+    #[test]
+    fn sp1_h_none() {
+        let mut kind = AtomKind::Bracket {
+            isotope: None,
+            symbol: Symbol::Star,
+            configuration: Some(Configuration::SP1),
+            hcount: None,
+            charge: None,
+            map: None,
+        };
+        let before = kind;
+
+        assert!(kind.try_invert_configuration());
+        assert_eq!(kind, before);
     }
 
     #[test]

@@ -48,6 +48,10 @@ impl Builder {
     ///
     /// Returns an error if the bonds of a ring closure are incompatible, if a ring
     /// is left unclosed, or if directional bonds around a double bond conflict.
+    ///
+    /// Also returns an error if an atom other than a root has both hydrogens and
+    /// a configuration other than `@` or `@@`, as in `C[Pt@SP1H](F)Cl`. This is
+    /// not supported yet.
     pub fn build(self) -> Result<Vec<Atom>, Error> {
         if let Some(error) = self.errors.into_iter().next() {
             return Err(error);
@@ -90,7 +94,10 @@ impl Follower for Builder {
         let reverse = Edge::new(bond_kind.reverse(), Target::Id(sid));
         let forward = Edge::new(bond_kind, Target::Id(tid));
 
-        atom_kind.invert_configuration();
+        // only `@` and `@@` can be inverted so far
+        if !atom_kind.try_invert_configuration() {
+            self.errors.push(Error::UnsupportedConfiguration(tid));
+        }
 
         self.stack.push(self.graph.len());
         self.graph.push(Node::child(reverse, atom_kind));
@@ -249,7 +256,7 @@ enum Target {
 #[cfg(test)]
 mod errors {
     use super::*;
-    use crate::feature::Symbol;
+    use crate::feature::{Configuration, Symbol, VirtualHydrogen};
     use pretty_assertions::assert_eq;
 
     #[test]
@@ -263,6 +270,26 @@ mod errors {
         builder.join(BondKind::Up, Rnum::new(1));
 
         assert_eq!(builder.build(), Err(Error::Join(2, 0)))
+    }
+
+    #[test]
+    fn unsupported_configuration() {
+        let mut builder = Builder::default();
+
+        builder.root(AtomKind::Symbol(Symbol::Star));
+        builder.extend(
+            BondKind::Elided,
+            AtomKind::Bracket {
+                isotope: None,
+                symbol: Symbol::Star,
+                configuration: Some(Configuration::SP1),
+                hcount: Some(VirtualHydrogen::H1),
+                charge: None,
+                map: None,
+            },
+        );
+
+        assert_eq!(builder.build(), Err(Error::UnsupportedConfiguration(1)))
     }
 
     #[test]

@@ -131,6 +131,38 @@ fn invalid_stereochemistry() {
 }
 
 #[test]
+fn unsupported_configuration_with_hydrogens() {
+    let cases = [
+        ("C[Pt@SP1H](F)Cl", 1),
+        ("C[As@TB1H](F)(Cl)Br", 1),
+        ("CC[Co@OH1H](F)(Cl)(Br)I", 2),
+        ("C[C@AL1H]", 1),
+        ("C[Fe@THH](Cl)F", 1),
+    ];
+
+    for (smiles, atom_idx) in cases {
+        let mut builder = Builder::default();
+        read(smiles, &mut builder, None).unwrap();
+        assert_eq!(
+            builder.build(),
+            Err(Error::UnsupportedConfiguration(atom_idx)),
+            "{smiles}"
+        );
+    }
+
+    // these don't need the configuration to be inverted
+    for smiles in [
+        "[Pt@SP1H](F)(Cl)C",
+        "C[Pt@SP1](F)(Cl)Br",
+        "C[Pt@SP1H0](F)(Cl)Br",
+    ] {
+        let mut builder = Builder::default();
+        read(smiles, &mut builder, None).unwrap();
+        assert!(builder.build().is_ok(), "{smiles}");
+    }
+}
+
+#[test]
 fn valid_stereochemistry() {
     let smiles = "N/C(/O)=C(\\S)/F";
     let mut builder = Builder::default();

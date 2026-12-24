@@ -8,4 +8,6 @@ pub enum Error {
     Rnum(usize),
     #[error("conflicting directional bonds at atom {0}")]
     Stereo(usize),
+    #[error("configuration of atom {0} is not supported together with hydrogens")]
+    UnsupportedConfiguration(usize),
 }
