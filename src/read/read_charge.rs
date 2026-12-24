@@ -52,9 +52,9 @@ fn lex_fifteen(scanner: &mut Scanner) -> Option<i8> {
             // first digit
             let c = scanner.pop().unwrap();
             let v = i8::try_from(c.to_digit(10).unwrap()).expect("first digit charge as i8");
-            // if that digit was ‘1’, check for 1–5
+            // if that digit was ‘1’, check for 0–5
             if v == 1 {
-                if let Some('1'..='5') = scanner.peek() {
+                if let Some('0'..='5') = scanner.peek() {
                     let c2 = scanner.pop().unwrap();
                     return Some(
                         i8::try_from(c2.to_digit(10).unwrap()).expect("second charge digit as i8")
@@ -85,66 +85,95 @@ mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
 
+    /// What may come after a charge in a bracket atom, and some things that may not.
+    const AFTER: [&str; 5] = ["", "]", ":1", "X", "H"];
+
+    /// Reads `input` and checks the charge and how many characters were used.
+    fn check(input: &str, expected: i8, used: usize) {
+        let mut scanner = Scanner::new(input);
+
+        assert_eq!(
+            read_charge(&mut scanner),
+            Charge::new(expected),
+            "{input:?}"
+        );
+        assert_eq!(scanner.cursor(), used, "{input:?}");
+    }
+
     #[test]
     fn none() {
-        let mut scanner = Scanner::new("X");
+        for input in ["", "]", "X", "1", "15", "H", ":1", "@"] {
+            let mut scanner = Scanner::new(input);
 
-        assert_eq!(read_charge(&mut scanner), None)
+            assert_eq!(read_charge(&mut scanner), None, "{input:?}");
+            assert_eq!(scanner.cursor(), 0, "{input:?}");
+        }
     }
 
     #[test]
-    fn minus_x() {
-        let mut scanner = Scanner::new("-X");
+    fn sign_and_number() {
+        // every charge from `+1` to `+15` and from `-1` to `-15`
+        for value in 1..=Charge::MAX {
+            let used = 1 + value.to_string().len();
 
-        assert_eq!(read_charge(&mut scanner), Charge::new(-1))
+            for after in AFTER {
+                check(&format!("+{value}{after}"), value, used);
+                check(&format!("-{value}{after}"), -value, used);
+            }
+        }
     }
 
     #[test]
-    fn minus_2_x() {
-        let mut scanner = Scanner::new("-1X");
-
-        assert_eq!(read_charge(&mut scanner), Charge::new(-1))
+    fn sign_only() {
+        for after in AFTER {
+            check(&format!("+{after}"), 1, 1);
+            check(&format!("-{after}"), -1, 1);
+            check(&format!("++{after}"), 2, 2);
+            check(&format!("--{after}"), -2, 2);
+        }
     }
 
     #[test]
-    fn minus_minus_x() {
-        let mut scanner = Scanner::new("--X");
+    fn stops_at_the_end_of_the_charge() {
+        // (input, charge, characters used)
+        let cases = [
+            // a second digit only counts for 10 to 15
+            ("+16", 1, 2),
+            ("+19", 1, 2),
+            ("+20", 2, 2),
+            ("+95", 9, 2),
+            ("-16", -1, 2),
+            ("-20", -2, 2),
+            // there is no third digit
+            ("+100", 10, 3),
+            ("+150", 15, 3),
+            ("-150", -15, 3),
+            // a number doesn't start with a zero
+            ("+0", 1, 1),
+            ("-0", -1, 1),
+            // at most two signs, and only if they are the same
+            ("+++", 2, 2),
+            ("---", -2, 2),
+            ("+-", 1, 1),
+            ("-+", -1, 1),
+            // either a number or a second sign
+            ("++2", 2, 2),
+            ("--2", -2, 2),
+            ("+2+", 2, 2),
+            ("-2-", -2, 2),
+        ];
 
-        assert_eq!(read_charge(&mut scanner), Charge::new(-2))
+        for (input, expected, used) in cases {
+            check(input, expected, used);
+        }
     }
 
     #[test]
-    fn minus_15_x() {
-        let mut scanner = Scanner::new("-15X");
+    fn reads_what_charge_writes() {
+        for value in (Charge::MIN..=Charge::MAX).filter(|&value| value != 0) {
+            let written = Charge::new(value).expect("charge").to_string();
 
-        assert_eq!(read_charge(&mut scanner), Charge::new(-15))
-    }
-
-    #[test]
-    fn plus_x() {
-        let mut scanner = Scanner::new("+X");
-
-        assert_eq!(read_charge(&mut scanner), Charge::new(1))
-    }
-
-    #[test]
-    fn plus_plus_x() {
-        let mut scanner = Scanner::new("++X");
-
-        assert_eq!(read_charge(&mut scanner), Charge::new(2))
-    }
-
-    #[test]
-    fn plus_2_x() {
-        let mut scanner = Scanner::new("+2X");
-
-        assert_eq!(read_charge(&mut scanner), Charge::new(2))
-    }
-
-    #[test]
-    fn plus_15_x() {
-        let mut scanner = Scanner::new("+15X");
-
-        assert_eq!(read_charge(&mut scanner), Charge::new(15))
+            check(&written, value, written.len());
+        }
     }
 }

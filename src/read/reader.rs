@@ -22,6 +22,12 @@ use crate::walk::Follower;
 ///     Ok(())
 /// }
 /// ```
+///
+/// # Errors
+///
+/// Returns a [`ReadError`] if `smiles` is not a valid SMILES string. The
+/// position in [`ReadError::Character`] is a byte offset into `smiles`.
+/// SMILES is ASCII-only, so any other character is reported this way too.
 pub fn read<F: Follower>(
     smiles: &str,
     follower: &mut F,
@@ -221,6 +227,39 @@ mod read {
         let mut writer = Writer::default();
 
         assert_eq!(read("", &mut writer, None), Err(ReadError::EndOfLine))
+    }
+
+    #[test]
+    fn non_ascii() {
+        // (input, byte offset of the first non-ASCII character)
+        let cases = [
+            ("é", 0),
+            ("Cé", 1),
+            ("C(é)", 2),
+            ("C=é", 2),
+            ("C1é", 2),
+            ("C%1é", 3),
+            ("C.é", 2),
+            ("[é]", 1),
+            ("[13é]", 3),
+            ("[Cé]", 2),
+            ("[C@é]", 3),
+            ("[C@Aé]", 4),
+            ("[CHé]", 3),
+            ("[C+é]", 3),
+            ("[C:é]", 3),
+            ("CCé", 2),
+        ];
+
+        for (smiles, position) in cases {
+            let mut writer = Writer::default();
+
+            assert_eq!(
+                read(smiles, &mut writer, None),
+                Err(ReadError::Character(position)),
+                "{smiles}"
+            )
+        }
     }
 
     #[test]

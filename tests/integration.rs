@@ -69,6 +69,8 @@ fn roundtripping_smiles_strings() {
         "C[Fe@TB](O)(Cl)(Br)F", // Unspecified TB stereochemistry
         "C[Fe@SP](O)(Cl)F", // Unspecified SP stereochemistry
         "C5CCC(C14CCCC1C2CCCC23CCCC34)C5", // Bunch of rings
+        "[13CH4]",     // Isotope
+        "[13cH]1ccccc1", // Isotope on an aromatic atom
     ];
 
     for smiles in all_smiles {
@@ -125,6 +127,38 @@ fn invalid_stereochemistry() {
         let mut builder = Builder::default();
         read(smiles, &mut builder, None).unwrap();
         assert_eq!(builder.build(), Err(Error::Stereo(atom_idx)), "{smiles}");
+    }
+}
+
+#[test]
+fn unsupported_configuration_with_hydrogens() {
+    let cases = [
+        ("C[Pt@SP1H](F)Cl", 1),
+        ("C[As@TB1H](F)(Cl)Br", 1),
+        ("CC[Co@OH1H](F)(Cl)(Br)I", 2),
+        ("C[C@AL1H]", 1),
+        ("C[Fe@THH](Cl)F", 1),
+    ];
+
+    for (smiles, atom_idx) in cases {
+        let mut builder = Builder::default();
+        read(smiles, &mut builder, None).unwrap();
+        assert_eq!(
+            builder.build(),
+            Err(Error::UnsupportedConfiguration(atom_idx)),
+            "{smiles}"
+        );
+    }
+
+    // these don't need the configuration to be inverted
+    for smiles in [
+        "[Pt@SP1H](F)(Cl)C",
+        "C[Pt@SP1](F)(Cl)Br",
+        "C[Pt@SP1H0](F)(Cl)Br",
+    ] {
+        let mut builder = Builder::default();
+        read(smiles, &mut builder, None).unwrap();
+        assert!(builder.build().is_ok(), "{smiles}");
     }
 }
 
