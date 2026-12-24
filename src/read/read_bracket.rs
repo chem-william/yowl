@@ -315,6 +315,39 @@ mod tests {
     }
 
     #[test]
+    fn hcount() {
+        use VirtualHydrogen::{H0, H1, H2, H3, H4, H5, H6, H7, H8, H9};
+
+        // reads `input` and checks the count and how many characters were used
+        let check = |input: &str, expected: Option<VirtualHydrogen>, used: usize| {
+            let mut scanner = Scanner::new(input);
+
+            assert_eq!(read_hcount(&mut scanner), expected, "{input:?}");
+            assert_eq!(scanner.cursor(), used, "{input:?}");
+        };
+
+        // without an `H` there is no count and nothing is used
+        for input in ["", "]", "+", "2", "h", "@H", ":1"] {
+            check(input, None, 0);
+        }
+
+        // an `H` without a digit is one hydrogen
+        for input in ["H", "H]", "H+", "H-", "H:1", "HH", "Hx"] {
+            check(input, Some(H1), 1);
+        }
+
+        // `H0` to `H9`, alone and followed by each thing that may come next
+        for (count, expected) in [H0, H1, H2, H3, H4, H5, H6, H7, H8, H9]
+            .into_iter()
+            .enumerate()
+        {
+            for rest in ["", "]", "+", "-", ":1", "0", "9"] {
+                check(&format!("H{count}{rest}"), Some(expected), 2);
+            }
+        }
+    }
+
+    #[test]
     fn star_charge() {
         let mut scanner = Scanner::new("[*+]");
 
