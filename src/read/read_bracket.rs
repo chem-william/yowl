@@ -14,7 +14,7 @@ fn lex_bracket_contents(scanner: &mut Scanner) -> Result<AtomKind, ReadError> {
     let symbol = read_symbol(scanner)?;
 
     // Build optional `Isotope` only if `symbol` is an `Element`
-    let isotope = if let Some(Symbol::Aliphatic(el)) = symbol {
+    let isotope = if let Some(Symbol::Aliphatic(el) | Symbol::Aromatic(el)) = symbol {
         iso_num_opt.and_then(|mass| {
             Isotope::list()
                 .iter()
@@ -137,7 +137,7 @@ fn read_map(scanner: &mut Scanner) -> Result<Option<u16>, ReadError> {
 mod tests {
     use super::*;
     use crate::feature::{Charge, Configuration, Symbol};
-    use crate::Element;
+    use crate::{Element, Isotope};
     use pretty_assertions::assert_eq;
 
     #[test]
@@ -240,6 +240,40 @@ mod tests {
                 symbol: Symbol::Star,
                 configuration: None,
                 hcount: None,
+                charge: None,
+                map: None
+            }))
+        )
+    }
+
+    #[test]
+    fn aliphatic_isotope() {
+        let mut scanner = Scanner::new("[13C]");
+
+        assert_eq!(
+            read_bracket(&mut scanner),
+            Ok(Some(AtomKind::Bracket {
+                isotope: Some(Isotope::C13),
+                symbol: Symbol::Aliphatic(Element::C),
+                configuration: None,
+                hcount: None,
+                charge: None,
+                map: None
+            }))
+        )
+    }
+
+    #[test]
+    fn aromatic_isotope() {
+        let mut scanner = Scanner::new("[13cH]");
+
+        assert_eq!(
+            read_bracket(&mut scanner),
+            Ok(Some(AtomKind::Bracket {
+                isotope: Some(Isotope::C13),
+                symbol: Symbol::Aromatic(Element::C),
+                configuration: None,
+                hcount: Some(VirtualHydrogen::H1),
                 charge: None,
                 map: None
             }))

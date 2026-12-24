@@ -69,6 +69,8 @@ fn roundtripping_smiles_strings() {
         "C[Fe@TB](O)(Cl)(Br)F", // Unspecified TB stereochemistry
         "C[Fe@SP](O)(Cl)F", // Unspecified SP stereochemistry
         "C5CCC(C14CCCC1C2CCCC23CCCC34)C5", // Bunch of rings
+        "[13CH4]",     // Isotope
+        "[13cH]1ccccc1", // Isotope on an aromatic atom
     ];
 
     for smiles in all_smiles {
