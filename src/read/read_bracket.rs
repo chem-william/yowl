@@ -26,7 +26,7 @@ fn lex_bracket_contents(scanner: &mut Scanner) -> Result<AtomKind, ReadError> {
     };
 
     // The rest are all optional
-    let configuration = read_configuration(scanner);
+    let configuration = read_configuration(scanner)?;
     let hcount = read_hcount(scanner);
     let charge = read_charge(scanner);
     let map = read_map(scanner)?;
@@ -154,6 +154,13 @@ mod tests {
         let atom = read_bracket(&mut scanner);
 
         assert_eq!(atom, Err(ReadError::Character(2)))
+    }
+
+    #[test]
+    fn invalid_configuration() {
+        let mut scanner = Scanner::new("[C@A]");
+
+        assert_eq!(read_bracket(&mut scanner), Err(ReadError::Character(4)))
     }
 
     #[test]

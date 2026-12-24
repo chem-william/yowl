@@ -1,4 +1,4 @@
-use super::scanner::Scanner;
+use super::{error::ReadError, missing_character, scanner::Scanner};
 use crate::feature::Configuration;
 
 /// Reads the configuration of a molecule from the scanner.
@@ -12,8 +12,13 @@ use crate::feature::Configuration;
 ///
 /// If only the configuration is specified (whether it's TH, AL, etc.), but not the specific chirality (@TH1, @AL2, etc.)
 /// then `UnspecifiedXX` is returned where `XX` specifies the configuration.
-pub fn read_configuration(scanner: &mut Scanner) -> Option<Configuration> {
-    Some(match scanner.peek() {
+///
+/// # Errors
+///
+/// Returns a [`ReadError`] if `@` is followed by something that starts like a
+/// configuration class (`A`, `O`, `S` or `T`) but isn't one, as in `@AX`.
+pub fn read_configuration(scanner: &mut Scanner) -> Result<Option<Configuration>, ReadError> {
+    Ok(Some(match scanner.peek() {
         Some('@') => {
             scanner.pop();
 
@@ -32,7 +37,7 @@ pub fn read_configuration(scanner: &mut Scanner) -> Option<Configuration> {
 
                             allene(scanner)
                         }
-                        _ => unreachable!("Should've hit UnspecifiedAL"),
+                        _ => return Err(missing_character(scanner)),
                     }
                 }
                 Some('O') => {
@@ -44,7 +49,7 @@ pub fn read_configuration(scanner: &mut Scanner) -> Option<Configuration> {
 
                             octahedral(scanner)
                         }
-                        _ => unreachable!("Should've hit UnspecifiedOH"),
+                        _ => return Err(missing_character(scanner)),
                     }
                 }
                 Some('S') => {
@@ -56,7 +61,7 @@ pub fn read_configuration(scanner: &mut Scanner) -> Option<Configuration> {
 
                             square_planar(scanner)
                         }
-                        _ => unreachable!("Should've hit UnspecifiedSP"),
+                        _ => return Err(missing_character(scanner)),
                     }
                 }
                 Some('T') => {
@@ -73,14 +78,14 @@ pub fn read_configuration(scanner: &mut Scanner) -> Option<Configuration> {
 
                             tetrahedral(scanner)
                         }
-                        _ => unreachable!("Should've hit UnspecifiedTB or TH"),
+                        _ => return Err(missing_character(scanner)),
                     }
                 }
                 _ => Configuration::TH1,
             }
         }
-        _ => return None,
-    })
+        _ => return Ok(None),
+    }))
 }
 
 fn tetrahedral(scanner: &mut Scanner) -> Configuration {
@@ -291,7 +296,7 @@ fn unspecified_th() {
 
     assert_eq!(
         read_configuration(&mut scanner),
-        Some(Configuration::UnspecifiedTH)
+        Ok(Some(Configuration::UnspecifiedTH))
     )
 }
 
@@ -301,7 +306,7 @@ fn unspecified_al() {
 
     assert_eq!(
         read_configuration(&mut scanner),
-        Some(Configuration::UnspecifiedAL)
+        Ok(Some(Configuration::UnspecifiedAL))
     )
 }
 
@@ -311,7 +316,7 @@ fn unspecified_sp() {
 
     assert_eq!(
         read_configuration(&mut scanner),
-        Some(Configuration::UnspecifiedSP)
+        Ok(Some(Configuration::UnspecifiedSP))
     )
 }
 
@@ -321,7 +326,7 @@ fn unspecified_tb() {
 
     assert_eq!(
         read_configuration(&mut scanner),
-        Some(Configuration::UnspecifiedTB)
+        Ok(Some(Configuration::UnspecifiedTB))
     )
 }
 
@@ -331,7 +336,7 @@ fn unspecified_oh() {
 
     assert_eq!(
         read_configuration(&mut scanner),
-        Some(Configuration::UnspecifiedOH)
+        Ok(Some(Configuration::UnspecifiedOH))
     )
 }
 #[cfg(test)]
@@ -343,28 +348,40 @@ mod tests {
     fn counterclockwise() {
         let mut scanner = Scanner::new("@");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::TH1))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::TH1))
+        )
     }
 
     #[test]
     fn clockwise() {
         let mut scanner = Scanner::new("@@");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::TH2))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::TH2))
+        )
     }
 
     #[test]
     fn th_1() {
         let mut scanner = Scanner::new("@TH1");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::TH1))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::TH1))
+        )
     }
 
     #[test]
     fn th_2() {
         let mut scanner = Scanner::new("@TH2");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::TH2))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::TH2))
+        )
     }
 
     #[test]
@@ -373,7 +390,7 @@ mod tests {
 
         assert_eq!(
             read_configuration(&mut scanner),
-            Some(Configuration::UnspecifiedTH)
+            Ok(Some(Configuration::UnspecifiedTH))
         )
     }
 
@@ -381,63 +398,90 @@ mod tests {
     fn al_1() {
         let mut scanner = Scanner::new("@AL1");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::AL1))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::AL1))
+        )
     }
 
     #[test]
     fn al_2() {
         let mut scanner = Scanner::new("@AL2");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::AL2))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::AL2))
+        )
     }
 
     #[test]
     fn tb_1() {
         let mut scanner = Scanner::new("@TB1");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::TB1))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::TB1))
+        )
     }
 
     #[test]
     fn tb_2() {
         let mut scanner = Scanner::new("@TB2");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::TB2))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::TB2))
+        )
     }
 
     #[test]
     fn tb_5() {
         let mut scanner = Scanner::new("@TB5");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::TB5))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::TB5))
+        )
     }
 
     #[test]
     fn tb_7() {
         let mut scanner = Scanner::new("@TB7");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::TB7))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::TB7))
+        )
     }
 
     #[test]
     fn tb_10() {
         let mut scanner = Scanner::new("@TB10");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::TB10))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::TB10))
+        )
     }
 
     #[test]
     fn tb_19() {
         let mut scanner = Scanner::new("@TB19");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::TB19))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::TB19))
+        )
     }
 
     #[test]
     fn tb_20() {
         let mut scanner = Scanner::new("@TB20");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::TB20))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::TB20))
+        )
     }
 
     #[test]
@@ -446,7 +490,7 @@ mod tests {
 
         assert_eq!(
             read_configuration(&mut scanner),
-            Some(Configuration::UnspecifiedTB)
+            Ok(Some(Configuration::UnspecifiedTB))
         )
     }
 
@@ -454,63 +498,90 @@ mod tests {
     fn oh_1() {
         let mut scanner = Scanner::new("@OH1");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::OH1))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::OH1))
+        )
     }
 
     #[test]
     fn oh_2() {
         let mut scanner = Scanner::new("@OH2");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::OH2))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::OH2))
+        )
     }
 
     #[test]
     fn oh_3() {
         let mut scanner = Scanner::new("@OH3");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::OH3))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::OH3))
+        )
     }
 
     #[test]
     fn oh_5() {
         let mut scanner = Scanner::new("@OH5");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::OH5))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::OH5))
+        )
     }
 
     #[test]
     fn oh_10() {
         let mut scanner = Scanner::new("@OH10");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::OH10))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::OH10))
+        )
     }
 
     #[test]
     fn oh_15() {
         let mut scanner = Scanner::new("@OH15");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::OH15))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::OH15))
+        )
     }
 
     #[test]
     fn oh_20() {
         let mut scanner = Scanner::new("@OH20");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::OH20))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::OH20))
+        )
     }
 
     #[test]
     fn oh_25() {
         let mut scanner = Scanner::new("@OH25");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::OH25))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::OH25))
+        )
     }
 
     #[test]
     fn oh_30() {
         let mut scanner = Scanner::new("@OH30");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::OH30))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::OH30))
+        )
     }
 
     #[test]
@@ -519,7 +590,7 @@ mod tests {
 
         assert_eq!(
             read_configuration(&mut scanner),
-            Some(Configuration::UnspecifiedOH)
+            Ok(Some(Configuration::UnspecifiedOH))
         )
     }
 
@@ -527,21 +598,30 @@ mod tests {
     fn sp_1() {
         let mut scanner = Scanner::new("@SP1");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::SP1))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::SP1))
+        )
     }
 
     #[test]
     fn sp_2() {
         let mut scanner = Scanner::new("@SP2");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::SP2))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::SP2))
+        )
     }
 
     #[test]
     fn sp_3() {
         let mut scanner = Scanner::new("@SP3");
 
-        assert_eq!(read_configuration(&mut scanner), Some(Configuration::SP3))
+        assert_eq!(
+            read_configuration(&mut scanner),
+            Ok(Some(Configuration::SP3))
+        )
     }
 
     #[test]
@@ -550,7 +630,41 @@ mod tests {
 
         assert_eq!(
             read_configuration(&mut scanner),
-            Some(Configuration::UnspecifiedSP)
+            Ok(Some(Configuration::UnspecifiedSP))
         )
+    }
+
+    #[test]
+    fn none() {
+        let mut scanner = Scanner::new("H");
+
+        assert_eq!(read_configuration(&mut scanner), Ok(None))
+    }
+
+    #[test]
+    fn incomplete_class() {
+        // the first letter of a class followed by something else
+        for input in ["@A]", "@O]", "@S]", "@T]", "@AX", "@OX", "@SX", "@TX"] {
+            let mut scanner = Scanner::new(input);
+
+            assert_eq!(
+                read_configuration(&mut scanner),
+                Err(ReadError::Character(2)),
+                "{input}"
+            )
+        }
+    }
+
+    #[test]
+    fn incomplete_class_eol() {
+        for input in ["@A", "@O", "@S", "@T"] {
+            let mut scanner = Scanner::new(input);
+
+            assert_eq!(
+                read_configuration(&mut scanner),
+                Err(ReadError::EndOfLine),
+                "{input}"
+            )
+        }
     }
 }
