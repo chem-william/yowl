@@ -122,7 +122,7 @@ fn main() -> Result<(), ReadError> {
 
     walk(atoms, &mut writer).expect("walk");
 
-    assert_eq!(writer.write(), "c(ccccc1[37Cl])1");
+    assert_eq!(writer.write(), "c1ccccc1[37Cl]");
 
     Ok(())
 }

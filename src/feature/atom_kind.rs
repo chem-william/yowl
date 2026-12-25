@@ -93,35 +93,40 @@ impl AtomKind {
         true
     }
 
-    /// Keeps the chirality intact when the neighbor at `idx` is written first.
+    /// Returns true if there is at least one virtual hydrogen.
+    pub(crate) fn has_virtual_hydrogen(&self) -> bool {
+        matches!(self, Self::Bracket { hcount: Some(hcount), .. } if !hcount.is_zero())
+    }
+
+    /// Keeps the chirality intact when neighbors are written in another order, with
+    /// `swaps` being the number of times two of them trade places.
     ///
-    /// `@` and `@@` depend on the order of the neighbors, so they swap each time
-    /// the neighbor moves past another one. A virtual hydrogen sits in front of
-    /// the rest and counts as one more.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an atom with a virtual hydrogen needs a swap but isn't TH1 or TH2.
-    pub(crate) fn adjust_configuration(&mut self, idx: usize) {
+    /// `@` and `@@` depend on the order of the neighbors, so they swap each time.
+    /// Returns false and leaves the configuration as it is if the number of swaps is
+    /// not enough to know the new one, as for `@SP1`.
+    pub(crate) fn swap_neighbors(&mut self, swaps: usize) -> bool {
         let Self::Bracket {
-            hcount,
             configuration: Some(configuration),
             ..
         } = self
         else {
-            return;
+            return true;
         };
 
-        let has_hydrogen = hcount.is_some_and(|hcount| !hcount.is_zero());
-        let moves = idx + usize::from(has_hydrogen);
-        if moves % 2 == 1 {
-            *configuration = match *configuration {
-                Configuration::TH1 => Configuration::TH2,
-                Configuration::TH2 => Configuration::TH1,
-                _ if has_hydrogen => unimplemented!("TODO: handle inversion for non-TH"),
-                other => other,
-            };
-        }
+        *configuration = match *configuration {
+            Configuration::TH1 if swaps % 2 == 1 => Configuration::TH2,
+            Configuration::TH2 if swaps % 2 == 1 => Configuration::TH1,
+            Configuration::TH1
+            | Configuration::TH2
+            | Configuration::UnspecifiedTH
+            | Configuration::UnspecifiedAL
+            | Configuration::UnspecifiedSP
+            | Configuration::UnspecifiedTB
+            | Configuration::UnspecifiedOH => return true,
+            _ => return swaps == 0,
+        };
+
+        true
     }
 }
 
@@ -338,33 +343,52 @@ mod invert {
     }
 
     #[test]
-    fn adjust_configuration() {
-        use Configuration::{TH1, TH2};
+    fn swap_neighbors() {
+        use Configuration::{UnspecifiedSP, SP1, TH1, TH2};
 
-        let bracket = |configuration, hcount| AtomKind::Bracket {
+        let bracket = |configuration| AtomKind::Bracket {
             isotope: None,
             symbol: Symbol::Star,
             configuration: Some(configuration),
+            hcount: None,
+            charge: None,
+            map: None,
+        };
+        // the configuration after 0, 1 and 2 swaps, or `None` if it's not supported
+        let cases = [
+            (TH1, [Some(TH1), Some(TH2), Some(TH1)]),
+            (TH2, [Some(TH2), Some(TH1), Some(TH2)]),
+            (UnspecifiedSP, [Some(UnspecifiedSP); 3]),
+            (SP1, [Some(SP1), None, None]),
+        ];
+
+        for (before, expected) in cases {
+            for (swaps, expected) in expected.into_iter().enumerate() {
+                let mut kind = bracket(before);
+
+                let is_supported = kind.swap_neighbors(swaps);
+
+                assert_eq!(is_supported, expected.is_some(), "{before:?}, {swaps}");
+                assert_eq!(kind, bracket(expected.unwrap_or(before)));
+            }
+        }
+    }
+
+    #[test]
+    fn has_virtual_hydrogen() {
+        let bracket = |hcount| AtomKind::Bracket {
+            isotope: None,
+            symbol: Symbol::Star,
+            configuration: None,
             hcount,
             charge: None,
             map: None,
         };
-        // the configuration expected when the neighbor at index 0, 1, 2, ... is written first
-        let cases = [
-            (None, [TH1, TH2, TH1, TH2]),
-            (Some(VirtualHydrogen::H0), [TH1, TH2, TH1, TH2]),
-            (Some(VirtualHydrogen::H1), [TH2, TH1, TH2, TH1]),
-        ];
 
-        for (hcount, expected) in cases {
-            for (idx, expected) in expected.into_iter().enumerate() {
-                let mut kind = bracket(TH1, hcount);
-
-                kind.adjust_configuration(idx);
-
-                assert_eq!(kind, bracket(expected, hcount), "{hcount:?}, index {idx}");
-            }
-        }
+        assert!(!AtomKind::Symbol(Symbol::Star).has_virtual_hydrogen());
+        assert!(!bracket(None).has_virtual_hydrogen());
+        assert!(!bracket(Some(VirtualHydrogen::H0)).has_virtual_hydrogen());
+        assert!(bracket(Some(VirtualHydrogen::H1)).has_virtual_hydrogen());
     }
 
     #[test]

@@ -215,20 +215,20 @@ fn graph_roundtrip_preserves_chirality() {
     // The ring closures make `walk` reach the stereocenters from a different neighbor than `read`.
     let cases = [
         // no hydrogen, reached from the last of four neighbors
-        ("O1CC[C@](F)(Cl)C1", "O(C[C@@](CC1)(F)Cl)1"),
-        ("O1CC[C@@](F)(Cl)C1", "O(C[C@](CC1)(F)Cl)1"),
+        ("O1CC[C@](F)(Cl)C1", "O1C[C@@](CC1)(F)Cl"),
+        ("O1CC[C@@](F)(Cl)C1", "O1C[C@](CC1)(F)Cl"),
         // no hydrogen, reached from the second neighbor
-        ("O1CC[C@]1(F)Cl", "O([C@@](CC1)(F)Cl)1"),
+        ("O1CC[C@]1(F)Cl", "O1[C@@](CC1)(F)Cl"),
         // sulfoxide with an implicit lone pair
-        ("O1CC[S@]1=O", "O([S@@](CC1)=O)1"),
+        ("O1CC[S@]1=O", "O1[S@@](CC1)=O"),
         // with hydrogen
-        ("O1CC[C@H](F)C1", "O(C[C@H](CC1)F)1"),
+        ("O1CC[C@H](F)C1", "O1C[C@H](CC1)F"),
         // not in a ring
         ("C[C@@](O)(F)Cl", "C[C@@](O)(F)Cl"),
         // testosterone
         (
             "C[C@]12CC[C@H]3[C@H]([C@@H]1CC[C@@H]2O)CCC4=CC(=O)CC[C@]34C",
-            "C[C@]([C@H]([C@@H]([C@H](CC1)[C@@](CCC(C=C(CC2)3)=O)3C)2)CC[C@@H]4O)41",
+            "C[C@]12[C@H]([C@H]3[C@H](CC2)[C@]4(CCC(C=C4CC3)=O)C)CC[C@@H]1O",
         ),
     ];
 
@@ -249,15 +249,15 @@ fn graph_roundtrip_keeps_single_bonds_between_aromatic_atoms() {
     // Expected strings were checked with RDKit to be the same molecule as the input.
     let cases = [
         // biphenyl
-        ("c1ccccc1-c1ccccc1", "c(c(cccc1)-c(ccccc2)2)1"),
+        ("c1ccccc1-c1ccccc1", "c1c(cccc1)-c2ccccc2"),
         // carbazole, where the single bond is in a ring
-        ("c1ccc2c(c1)-c1ccccc1N2", "c(cc(c(cc1)Nc(ccccc-23)3)-2)1"),
+        ("c1ccc2c(c1)-c1ccccc1N2", "c1cc-2c(cc1)Nc3ccccc-23"),
         // the single bond closes a ring
-        ("c1-2ccccc1Nc1ccccc1-2", "c(c(cccc1)Nc(c(cccc2)-3)2)-31"),
-        ("[nH]1cccc1-[nH0]1cccc1", "[nH](c(ccc1)-[n](cccc2)2)1"),
+        ("c1-2ccccc1Nc1ccccc1-2", "c-12c(cccc2)Nc3c-1cccc3"),
+        ("[nH]1cccc1-[nH0]1cccc1", "[nH]1c(ccc1)-[n]2cccc2"),
         // no `-` if one or both of the atoms are not aromatic
-        ("C-c1ccccc1-C", "Cc(c(cccc1)C)1"),
-        ("C-1-C-C1", "C(CC1)1"),
+        ("C-c1ccccc1-C", "Cc1c(cccc1)C"),
+        ("C-1-C-C1", "C1CC1"),
     ];
 
     for (smiles, expected) in cases {
@@ -280,6 +280,7 @@ fn graph_roundtrip_with_many_rings() {
         (digits.repeat(2), 100),
         // one ring after the other, which needs the numbers to be reused
         (format!("C{}", "(C1CC1)".repeat(1000)), 1000),
+        ("C1CC1".repeat(300), 300),
     ] {
         let mut builder = Builder::default();
         read(&smiles, &mut builder, None).unwrap();
@@ -296,6 +297,61 @@ fn graph_roundtrip_with_many_rings() {
         assert_eq!(atoms.len(), num_atoms);
         assert_eq!(num_bonds, num_atoms - 1 + num_rings);
     }
+}
+
+#[test]
+fn ring_numbers_are_written_before_branches() {
+    let all_smiles = [
+        "C1CCCCC1",
+        "CC1(CCC1)C",
+        "C12(CCCCC1)CCCCC2",
+        "C5CCC(C14CCCC1C2CCCC23CCCC34)C5",
+        "OC[C@@H](O1)[C@@H](O)[C@H](O)[C@@H]2[C@@H]1c3c(O)c(OC)c(O)cc3C(=O)O2",
+    ];
+
+    for smiles in all_smiles {
+        let mut builder = Builder::default();
+        read(smiles, &mut builder, None).unwrap();
+        let mut writer = Writer::default();
+        walk(builder.build().expect("atoms"), &mut writer).expect("walk");
+        let written = writer.write();
+
+        let ring_after_branch = written.split(')').skip(1).any(|rest| {
+            rest.trim_start_matches(['-', '=', '#', '$', ':', '/', '\\'])
+                .starts_with(|c: char| c.is_ascii_digit() || c == '%')
+        });
+        assert!(!ring_after_branch, "{written} from {smiles}");
+    }
+}
+
+#[test]
+fn reordering_non_tetrahedral_configurations_is_unsupported() {
+    // The ring closure makes `walk` reach the platinum from its last neighbor.
+    let mut builder = Builder::default();
+    read("N1CC[Pt@SP1](F)(Cl)N1", &mut builder, None).unwrap();
+    assert_eq!(
+        walk(builder.build().expect("atoms"), &mut Writer::default()),
+        Err(yowl::walk::Error::UnsupportedConfiguration(3))
+    );
+
+    // nothing is reordered here
+    for smiles in ["C[Pt@SP1](F)(Cl)Br", "S[As@TB1](F)(Cl)(Br)N"] {
+        let mut builder = Builder::default();
+        read(smiles, &mut builder, None).unwrap();
+        let mut writer = Writer::default();
+        walk(builder.build().expect("atoms"), &mut writer).expect("walk");
+        assert_eq!(writer.write(), smiles);
+    }
+}
+
+#[test]
+fn duplicate_bond() {
+    let mut builder = Builder::default();
+    read("C12CCCCC12", &mut builder, None).unwrap();
+    assert_eq!(
+        walk(builder.build().expect("atoms"), &mut Writer::default()),
+        Err(yowl::walk::Error::DuplicateBond(0, 5))
+    );
 }
 
 #[test]

@@ -6,87 +6,167 @@ use crate::{
 
 /// Performs a full SMILES depth-first search (DFS) `graph` of atoms, emitting SMILES via [`Follower`].
 ///
+/// The ring numbers of an atom come before its branches, as in `C1(C)CC1`.
+///
 /// # Errors
 ///
 /// Returns an error if the bonds in `graph` are inconsistent, or if more than 100
 /// rings would be open at the same time, as SMILES has no more ring numbers.
+///
+/// Also returns an error if the neighbors of an atom with a configuration other
+/// than `@` or `@@` have to be reordered. This is not supported yet.
 pub fn walk<F: Follower>(graph: Vec<Atom>, follower: &mut F) -> Result<(), Error> {
-    SmilesWalker::new(graph, follower).traverse()
+    let parents = find_parents(&graph)?;
+
+    SmilesWalker {
+        graph,
+        parents,
+        pool: JoinPool::new(),
+        follower,
+    }
+    .traverse()
+}
+
+/// Finds the atom from which a depth-first search reaches each atom, or `None` if
+/// the search starts there.
+///
+/// All bonds that are not between an atom and its parent close a ring.
+fn find_parents(graph: &[Atom]) -> Result<Vec<Option<usize>>, Error> {
+    let mut parents = vec![None; graph.len()];
+    let mut visited = vec![false; graph.len()];
+    // the last atom that had a bond to each atom, to find duplicates
+    let mut last_source = vec![None; graph.len()];
+    let mut stack = Vec::new();
+
+    for root in 0..graph.len() {
+        if visited[root] {
+            continue;
+        }
+        stack.push((None, root));
+
+        while let Some((parent, id)) = stack.pop() {
+            if visited[id] {
+                continue;
+            }
+            visited[id] = true;
+            parents[id] = parent;
+
+            for bond in graph[id].bonds.iter().rev() {
+                validate_bond_indices(id, bond.tid, graph.len())?;
+                if last_source[bond.tid].replace(id) == Some(id) {
+                    return Err(Error::DuplicateBond(id, bond.tid));
+                }
+                stack.push((Some(id), bond.tid));
+            }
+        }
+    }
+
+    Ok(parents)
 }
 
 /// Encapsulates all global state for a SMILES traversal.
 struct SmilesWalker<'a, F: Follower> {
-    /// Remaining atoms to visit. `None` means already consumed.
-    atoms: Vec<Option<Atom>>,
-    /// Whether each atom is aromatic. Outlives the atoms consumed from `atoms`.
-    aromatic: Vec<bool>,
+    /// The atoms. Their bonds are taken out once they are visited.
+    graph: Vec<Atom>,
+    /// The atom from which each atom is reached.
+    parents: Vec<Option<usize>>,
     /// Pool of ring‐closure trackers.
     pool: JoinPool,
     /// Sink for SMILES events.
     follower: &'a mut F,
-    /// Total number of atoms (for bounds checks).
-    num_atoms: usize,
 }
 
-impl<'a, F: Follower> SmilesWalker<'a, F> {
-    /// Build a walker from the raw atom list and the follower.
-    pub fn new(graph: Vec<Atom>, follower: &'a mut F) -> Self {
-        let num_atoms = graph.len();
-        let aromatic = graph.iter().map(Atom::is_aromatic).collect();
-        let atoms = graph.into_iter().map(Some).collect();
-        SmilesWalker {
-            atoms,
-            aromatic,
-            pool: JoinPool::new(),
-            follower,
-            num_atoms,
-        }
-    }
-
-    /// Iterate each root ID in order, invoking DFS from any atom still present.
-    pub fn traverse(&mut self) -> Result<(), Error> {
-        for id in 0..self.num_atoms {
-            if let Some(root) = self.atoms[id].take() {
-                self.dfs_from_root(id, root)?;
+impl<F: Follower> SmilesWalker<'_, F> {
+    /// Iterate each root ID in order and write the atoms that are reached from it.
+    fn traverse(&mut self) -> Result<(), Error> {
+        for id in 0..self.graph.len() {
+            if self.parents[id].is_none() {
+                self.dfs_from_root(id)?;
             }
         }
         Ok(())
     }
 
     /// Handle one connected component starting at `root_id`.
-    fn dfs_from_root(&mut self, root_id: usize, root_atom: Atom) -> Result<(), Error> {
+    fn dfs_from_root(&mut self, root_id: usize) -> Result<(), Error> {
         // Prepare per-path state
         let mut stack = Vec::new();
         let mut chain = vec![root_id];
 
-        // Seed stack
-        for bond in root_atom.bonds.into_iter().rev() {
-            stack.push((root_id, bond));
-        }
-        self.follower.root(root_atom.kind);
+        self.visit(root_id, None, &mut stack)?;
 
         // Standard DFS loop
         while let Some((sid, bond)) = stack.pop() {
-            validate_bond_indices(sid, bond.tid, self.num_atoms)?;
             backtrack_and_pop(sid, &mut chain, self.follower);
-
-            let kind = elide_single(bond.kind, self.aromatic[sid] && self.aromatic[bond.tid]);
-
-            if let Some(mut child) = self.atoms[bond.tid].take() {
-                process_tree_edge(
-                    sid,
-                    &bond,
-                    kind,
-                    &mut child,
-                    self.follower,
-                    &mut stack,
-                    &mut chain,
-                )?;
-            } else {
-                process_ring_edge(sid, bond.tid, kind, &mut self.pool, self.follower)?;
-            }
+            self.visit(bond.tid, Some((sid, &bond)), &mut stack)?;
+            chain.push(bond.tid);
         }
         Ok(())
+    }
+
+    /// Write an atom and its ring closures, and push the bonds to its children.
+    ///
+    /// `incoming` is the parent and its bond to this atom.
+    fn visit(
+        &mut self,
+        id: usize,
+        incoming: Option<(usize, &Bond)>,
+        stack: &mut Vec<(usize, Bond)>,
+    ) -> Result<(), Error> {
+        let mut kind = self.graph[id].kind;
+        let bonds = std::mem::take(&mut self.graph[id].bonds);
+
+        let mut back_bond = None;
+        let mut ring_bonds = Vec::new();
+        let first_child = stack.len();
+
+        // Neighbors are written in the order parent, ring closures, children. Count
+        // how often two of them are swapped to get there, as it affects `@` and `@@`.
+        let mut swaps = 0;
+        for (idx, bond) in bonds.into_iter().enumerate() {
+            if self.parents[id] == Some(bond.tid) {
+                // A virtual hydrogen is in front of all neighbors except the parent.
+                swaps += idx + usize::from(kind.has_virtual_hydrogen());
+                back_bond = Some(bond);
+            } else if self.parents[bond.tid] == Some(id) {
+                stack.push((id, bond));
+            } else {
+                swaps += stack.len() - first_child;
+                ring_bonds.push(bond);
+            }
+        }
+        stack[first_child..].reverse();
+
+        if !kind.swap_neighbors(swaps) {
+            return Err(Error::UnsupportedConfiguration(id));
+        }
+
+        if let Some((sid, bond)) = incoming {
+            let back_bond = back_bond.ok_or(Error::HalfBond(sid, id))?;
+            check_bond_compatibility(bond, &back_bond)?;
+            self.follower.extend(self.written_kind(sid, bond), kind);
+        } else {
+            self.follower.root(kind);
+        }
+
+        for bond in ring_bonds {
+            let rnum = self.pool.hit(id, bond.tid);
+            let rnum = rnum.ok_or(Error::Rnum(id, bond.tid))?;
+            self.follower.join(self.written_kind(id, &bond), rnum);
+        }
+
+        Ok(())
+    }
+
+    /// Elide a single bond, unless it is between two aromatic atoms. An elided bond
+    /// is aromatic there, so the `-` has to be written.
+    fn written_kind(&self, sid: usize, bond: &Bond) -> BondKind {
+        let both_aromatic = self.graph[sid].is_aromatic() && self.graph[bond.tid].is_aromatic();
+
+        match bond.kind {
+            BondKind::Single if !both_aromatic => BondKind::Elided,
+            kind => kind,
+        }
     }
 }
 
@@ -113,45 +193,6 @@ fn backtrack_and_pop<F: Follower>(sid: usize, chain: &mut Vec<usize>, follower: 
     }
 }
 
-/// Elide a single bond, unless it is between two aromatic atoms. An elided bond
-/// is aromatic there, so the `-` has to be written.
-const fn elide_single(kind: BondKind, both_aromatic: bool) -> BondKind {
-    match kind {
-        BondKind::Single if !both_aromatic => BondKind::Elided,
-        _ => kind,
-    }
-}
-
-/// Handle a tree edge: remove the back-bond, check stereochemistry, push new bonds, and extend.
-fn process_tree_edge<F: Follower>(
-    sid: usize,
-    bond: &Bond,
-    kind: BondKind,
-    child: &mut Atom,
-    follower: &mut F,
-    stack: &mut Vec<(usize, Bond)>,
-    chain: &mut Vec<usize>,
-) -> Result<(), Error> {
-    let mut back_bond = None;
-    for (idx, out) in child.bonds.drain(..).enumerate().rev() {
-        if out.tid == sid {
-            // Stereochemistry inversion on even index taking into account virtual hydrogens
-            child.kind.adjust_configuration(idx);
-            back_bond = Some(out);
-        } else {
-            stack.push((bond.tid, out));
-        }
-    }
-    let back = back_bond.ok_or(Error::HalfBond(sid, bond.tid))?;
-
-    check_bond_compatibility(bond, &back)?;
-
-    chain.push(bond.tid);
-    follower.extend(kind, child.kind);
-
-    Ok(())
-}
-
 /// Ensure the forward and back bonds match, respecting directionality.
 fn check_bond_compatibility(fwd: &Bond, back: &Bond) -> Result<(), Error> {
     if fwd.is_directional() {
@@ -165,20 +206,6 @@ fn check_bond_compatibility(fwd: &Bond, back: &Bond) -> Result<(), Error> {
     } else {
         Ok(())
     }
-}
-
-/// Handle a ring edge: allocate or retrieve a ring number and join.
-fn process_ring_edge<F: Follower>(
-    sid: usize,
-    tid: usize,
-    kind: BondKind,
-    pool: &mut JoinPool,
-    follower: &mut F,
-) -> Result<(), Error> {
-    let ring_id = pool.hit(sid, tid).ok_or(Error::Rnum(sid, tid))?;
-    follower.join(kind, ring_id);
-
-    Ok(())
 }
 
 #[cfg(test)]
@@ -261,7 +288,7 @@ mod tests {
             },
         ];
         walk(graph, &mut writer).unwrap();
-        assert_eq!(writer.write(), "C(CCC1)1");
+        assert_eq!(writer.write(), "C1CCC1");
     }
 
     #[test]
@@ -311,7 +338,7 @@ mod tests {
             },
         ];
         walk(graph, &mut writer).unwrap();
-        assert_eq!(writer.write(), "C(CCCC=1)=1");
+        assert_eq!(writer.write(), "C=1CCCC=1");
     }
 
     #[test]
@@ -361,7 +388,7 @@ mod tests {
             },
         ];
         walk(graph, &mut writer).unwrap();
-        assert_eq!(writer.write(), "C(=CCC=C1)1");
+        assert_eq!(writer.write(), "C1=CCC=C1");
     }
 
     /// Directional bonds: up/down should emit "*/*"

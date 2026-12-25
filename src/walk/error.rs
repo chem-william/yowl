@@ -16,4 +16,6 @@ pub enum Error {
     Loop(usize),
     #[error("Too many rings are open at once to write the bond: ({0}, {1})")]
     Rnum(usize, usize),
+    #[error("The configuration of atom {0} is not supported if its neighbors are reordered")]
+    UnsupportedConfiguration(usize),
 }
