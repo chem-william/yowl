@@ -71,6 +71,8 @@ fn roundtripping_smiles_strings() {
         "C5CCC(C14CCCC1C2CCCC23CCCC34)C5", // Bunch of rings
         "[13CH4]",     // Isotope
         "[13cH]1ccccc1", // Isotope on an aromatic atom
+        "[1*]CC[2*]",  // Isotopes as labels of attachment points
+        "[999CH4]",    // Isotope that doesn't exist
     ];
 
     for smiles in all_smiles {

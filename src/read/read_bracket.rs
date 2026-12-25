@@ -1,29 +1,13 @@
-use crate::Isotope;
-
 use super::{
     error::ReadError, missing_character, read_charge, read_configuration, read_symbol,
     scanner::Scanner,
 };
-use crate::feature::{AtomKind, Symbol, VirtualHydrogen};
+use crate::feature::{AtomKind, VirtualHydrogen};
 
 fn lex_bracket_contents(scanner: &mut Scanner) -> Result<AtomKind, ReadError> {
     // (We know the '[' was already popped by read_bracket)
-    // Read isotope *before* symbol so we can match element+mass in one go:
-    let iso_num_opt = read_isotope(scanner);
-
+    let isotope = read_isotope(scanner);
     let symbol = read_symbol(scanner)?;
-
-    // Build optional `Isotope` only if `symbol` is an `Element`
-    let isotope = if let Some(Symbol::Aliphatic(el) | Symbol::Aromatic(el)) = symbol {
-        iso_num_opt.and_then(|mass| {
-            Isotope::list()
-                .iter()
-                .find(|iso| iso.element() == el && iso.mass_number() == u32::from(mass))
-                .copied()
-        })
-    } else {
-        None
-    };
 
     // The rest are all optional
     let configuration = read_configuration(scanner)?;
@@ -103,6 +87,7 @@ fn read_isotope(scanner: &mut Scanner) -> Option<u16> {
         value = value * 10 + (c as u16 - '0' as u16);
     }
 
+    // OpenSMILES says that [0S] is not [S], but an isotope of 0 makes no sense
     (value > 0).then_some(value)
 }
 
@@ -137,7 +122,7 @@ fn read_map(scanner: &mut Scanner) -> Result<Option<u16>, ReadError> {
 mod tests {
     use super::*;
     use crate::feature::{Charge, Configuration, Symbol};
-    use crate::{Element, Isotope};
+    use crate::Element;
     use pretty_assertions::assert_eq;
 
     #[test]
@@ -236,7 +221,7 @@ mod tests {
         assert_eq!(
             read_bracket(&mut scanner),
             Ok(Some(AtomKind::Bracket {
-                isotope: None,
+                isotope: Some(999),
                 symbol: Symbol::Star,
                 configuration: None,
                 hcount: None,
@@ -247,13 +232,23 @@ mod tests {
     }
 
     #[test]
+    fn zero_isotope() {
+        for (zero, unspecified) in [("[0S]", "[S]"), ("[000*]", "[*]"), ("[0cH]", "[cH]")] {
+            assert_eq!(
+                read_bracket(&mut Scanner::new(zero)),
+                read_bracket(&mut Scanner::new(unspecified))
+            );
+        }
+    }
+
+    #[test]
     fn aliphatic_isotope() {
         let mut scanner = Scanner::new("[13C]");
 
         assert_eq!(
             read_bracket(&mut scanner),
             Ok(Some(AtomKind::Bracket {
-                isotope: Some(Isotope::C13),
+                isotope: Some(13),
                 symbol: Symbol::Aliphatic(Element::C),
                 configuration: None,
                 hcount: None,
@@ -270,7 +265,7 @@ mod tests {
         assert_eq!(
             read_bracket(&mut scanner),
             Ok(Some(AtomKind::Bracket {
-                isotope: Some(Isotope::C13),
+                isotope: Some(13),
                 symbol: Symbol::Aromatic(Element::C),
                 configuration: None,
                 hcount: Some(VirtualHydrogen::H1),

@@ -18,7 +18,6 @@ pub mod walk;
 pub mod write;
 
 pub use mendeleev::Element;
-pub use mendeleev::Isotope;
 
 mod doctests {
     #[cfg(doctest)]
