@@ -73,6 +73,7 @@ fn roundtripping_smiles_strings() {
         "[13cH]1ccccc1", // Isotope on an aromatic atom
         "[1*]CC[2*]",  // Isotopes as labels of attachment points
         "[999CH4]",    // Isotope that doesn't exist
+        "[CH3:1000][OH:9999]", // Atom maps with four digits
     ];
 
     for smiles in all_smiles {
@@ -408,6 +409,18 @@ fn atom_bonded_to_itself() {
     let mut builder = Builder::default();
     read("C1CC11CC1", &mut builder, None).unwrap();
     assert!(builder.build().is_ok());
+}
+
+#[test]
+fn empty_smiles_has_no_atoms() {
+    let mut builder = Builder::default();
+    read("", &mut builder, None).unwrap();
+    let atoms = builder.build().expect("atoms");
+    assert!(atoms.is_empty());
+
+    let mut writer = Writer::default();
+    walk(&atoms, &mut writer).expect("walk");
+    assert_eq!(writer.write(), "");
 }
 
 #[test]

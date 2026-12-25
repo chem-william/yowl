@@ -23,6 +23,10 @@ use crate::walk::Follower;
 /// }
 /// ```
 ///
+/// A space, tab or line break ends the SMILES string, and what comes after it is
+/// ignored. This is where a SMILES file has the name of the molecule, as in
+/// `CO methanol`. An empty string is a valid SMILES string without atoms.
+///
 /// # Errors
 ///
 /// Returns a [`ReadError`] if `smiles` is not a valid SMILES string. The
@@ -34,19 +38,28 @@ pub fn read<F: Follower>(
     mut trace: Option<&mut Trace>,
 ) -> Result<(), ReadError> {
     let mut scanner = Scanner::new(smiles);
-    // Did we actually read something?
-    let got_something = read_smiles(None, &mut scanner, follower, &mut trace)?.is_some();
-    let at_end = scanner.is_done();
+    let has_atoms = read_smiles(None, &mut scanner, follower, &mut trace)?.is_some();
+    let position = scanner.cursor();
 
-    match (got_something, at_end) {
-        // Successfully read and consumed the whole string
-        (true, true) => Ok(()),
-        // Read nothing but exactly at end of input
-        (false, true) => Err(ReadError::EndOfLine),
-        // first: Read nothing and still have chars
-        // second: Read something but there's leftover garbage
-        (false | true, false) => Err(ReadError::Character(scanner.cursor())),
+    // Without atoms everything has to be whitespace, so that ` CO` is an error
+    // instead of an empty molecule.
+    let at_end = if has_atoms {
+        scanner.next().map_or(true, is_whitespace)
+    } else {
+        scanner.all(is_whitespace)
+    };
+
+    if at_end {
+        Ok(())
+    } else {
+        // There's leftover garbage
+        Err(ReadError::Character(position))
     }
+}
+
+/// Returns true if `c` ends a SMILES string.
+const fn is_whitespace(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r')
 }
 
 // <smiles> ::= <atom> <body>*
@@ -226,7 +239,52 @@ mod read {
     fn blank() {
         let mut writer = Writer::default();
 
-        assert_eq!(read("", &mut writer, None), Err(ReadError::EndOfLine))
+        assert_eq!(read("", &mut writer, None), Ok(()));
+        assert_eq!(writer.write(), "");
+    }
+
+    #[test]
+    fn whitespace_ends_smiles() {
+        let cases = [
+            ("CO methanol", "CO"),
+            ("CO\tmethanol", "CO"),
+            ("CO\n", "CO"),
+            ("CO\r\n", "CO"),
+            ("CO )]=", "CO"),
+            ("C(O)C1CC1 é", "C(O)C1CC1"),
+            (" \t\r\n", ""),
+        ];
+
+        for (smiles, expected) in cases {
+            let mut writer = Writer::default();
+
+            assert_eq!(read(smiles, &mut writer, None), Ok(()), "{smiles:?}");
+            assert_eq!(writer.write(), expected, "{smiles:?}");
+        }
+    }
+
+    #[test]
+    fn misplaced_whitespace() {
+        let cases = [
+            (" CO", 0),
+            ("\nCO", 0),
+            ("C= O", 2),
+            ("C. O", 2),
+            ("C( O)", 2),
+            ("C(O )", 3),
+            ("C% 12", 2),
+            ("[C H4]", 2),
+        ];
+
+        for (smiles, position) in cases {
+            let mut writer = Writer::default();
+
+            assert_eq!(
+                read(smiles, &mut writer, None),
+                Err(ReadError::Character(position)),
+                "{smiles:?}"
+            );
+        }
     }
 
     #[test]

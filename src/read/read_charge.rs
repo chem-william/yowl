@@ -5,7 +5,7 @@ use crate::feature::Charge;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ChargeToken {
-    /// +n or -n, where n ∈ 1..=15
+    /// +n or -n, where n ∈ 0..=15
     Signed(i8),
     /// “++” → +2
     Plus2,
@@ -46,28 +46,29 @@ fn next_charge_token(scanner: &mut Scanner) -> Option<ChargeToken> {
     }
 }
 
+/// Reads a number with one or two digits. The second digit is left alone if it
+/// would make the number larger than 15.
 fn lex_fifteen(scanner: &mut Scanner) -> Option<i8> {
-    match scanner.peek() {
-        Some('1'..='9') => {
-            // first digit
-            let c = scanner.pop().unwrap();
-            let v = i8::try_from(c.to_digit(10).unwrap()).expect("first digit charge as i8");
-            // if that digit was ‘1’, check for 0–5
-            if v == 1 {
-                if let Some('0'..='5') = scanner.peek() {
-                    let c2 = scanner.pop().unwrap();
-                    return Some(
-                        i8::try_from(c2.to_digit(10).unwrap()).expect("second charge digit as i8")
-                            + 10,
-                    );
-                }
-            }
-            Some(v)
+    let mut value = peek_digit(scanner)?;
+    scanner.pop();
+
+    if let Some(digit) = peek_digit(scanner) {
+        if value * 10 + digit <= Charge::MAX {
+            scanner.pop();
+            value = value * 10 + digit;
         }
-        _ => None,
     }
+
+    Some(value)
 }
 
+fn peek_digit(scanner: &Scanner) -> Option<i8> {
+    let digit = scanner.peek()?.to_digit(10)?;
+
+    Some(i8::try_from(digit).expect("digit as i8"))
+}
+
+/// Reads a charge. A charge of 0, as in `[C+0]`, is the same as no charge.
 pub fn read_charge(scanner: &mut Scanner) -> Option<Charge> {
     let tok = next_charge_token(scanner)?;
     let raw = match tok {
@@ -77,7 +78,7 @@ pub fn read_charge(scanner: &mut Scanner) -> Option<Charge> {
         ChargeToken::Plus1 => 1,
         ChargeToken::Minus1 => -1,
     };
-    Some(raw.try_into().expect("valid Charge"))
+    (raw != 0).then(|| raw.try_into().expect("valid Charge"))
 }
 
 #[cfg(test)]
@@ -124,6 +125,16 @@ mod tests {
     }
 
     #[test]
+    fn zero() {
+        for (input, used) in [("+0", 2), ("-0", 2), ("+00", 3), ("-00", 3), ("+000", 3)] {
+            let mut scanner = Scanner::new(input);
+
+            assert_eq!(read_charge(&mut scanner), None, "{input:?}");
+            assert_eq!(scanner.cursor(), used, "{input:?}");
+        }
+    }
+
+    #[test]
     fn sign_only() {
         for after in AFTER {
             check(&format!("+{after}"), 1, 1);
@@ -148,9 +159,10 @@ mod tests {
             ("+100", 10, 3),
             ("+150", 15, 3),
             ("-150", -15, 3),
-            // a number doesn't start with a zero
-            ("+0", 1, 1),
-            ("-0", -1, 1),
+            // a zero in front counts as a digit
+            ("+01", 1, 3),
+            ("-09", -9, 3),
+            ("+015", 1, 3),
             // at most two signs, and only if they are the same
             ("+++", 2, 2),
             ("---", -2, 2),

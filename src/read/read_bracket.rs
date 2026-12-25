@@ -91,7 +91,7 @@ fn read_isotope(scanner: &mut Scanner) -> Option<u16> {
     (value > 0).then_some(value)
 }
 
-// reads parts such as [CH2:1] or [*:999]
+// reads parts such as [CH2:1] or [*:9999]
 fn read_map(scanner: &mut Scanner) -> Result<Option<u16>, ReadError> {
     // no ':' => no map
     if scanner.peek() != Some(':') {
@@ -106,7 +106,7 @@ fn read_map(scanner: &mut Scanner) -> Result<Option<u16>, ReadError> {
         None => return Err(missing_character(scanner)),
     };
 
-    for _ in 0..2 {
+    for _ in 0..3 {
         let Some(c) = scanner.peek() else { break };
         if !c.is_ascii_digit() {
             break;
@@ -150,9 +150,9 @@ mod tests {
 
     #[test]
     fn overflow_map() {
-        let mut scanner = Scanner::new("[*:1000]");
+        let mut scanner = Scanner::new("[*:10000]");
 
-        assert_eq!(read_bracket(&mut scanner), Err(ReadError::Character(6)))
+        assert_eq!(read_bracket(&mut scanner), Err(ReadError::Character(7)))
     }
 
     #[test]
@@ -361,7 +361,7 @@ mod tests {
 
     #[test]
     fn star_map() {
-        let mut scanner = Scanner::new("[*:999]");
+        let mut scanner = Scanner::new("[*:9999]");
 
         assert_eq!(
             read_bracket(&mut scanner),
@@ -371,7 +371,7 @@ mod tests {
                 configuration: None,
                 hcount: None,
                 charge: None,
-                map: Some(999)
+                map: Some(9999)
             }))
         )
     }
