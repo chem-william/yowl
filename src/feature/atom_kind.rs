@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::{Element, Isotope};
+use crate::Element;
 
 use super::{Charge, Configuration, VirtualHydrogen};
 use crate::feature::element_ext::ElementExt;
@@ -17,7 +17,9 @@ pub enum Symbol {
 pub enum AtomKind {
     Symbol(Symbol),
     Bracket {
-        isotope: Option<Isotope>,
+        /// The mass number as written, which doesn't have to be a real isotope of
+        /// the element. `Some(0)` is not the same as `None`.
+        isotope: Option<u16>,
         symbol: Symbol,
         configuration: Option<Configuration>,
         hcount: Option<VirtualHydrogen>,
@@ -199,7 +201,7 @@ impl fmt::Display for AtomKind {
                 write!(f, "[")?;
 
                 if let Some(isotope) = isotope {
-                    write!(f, "{}", isotope.mass_number())?;
+                    write!(f, "{isotope}")?;
                 }
 
                 match symbol {
