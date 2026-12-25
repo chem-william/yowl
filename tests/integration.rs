@@ -272,6 +272,53 @@ fn graph_roundtrip_keeps_single_bonds_between_aromatic_atoms() {
 }
 
 #[test]
+fn graph_roundtrip_with_many_rings() {
+    // 100 rings that are all open at the same time, which is as many as there are ring numbers
+    let digits: String = (0..100).map(|n| format!("C%{n:02}")).collect();
+
+    for (smiles, num_rings) in [
+        (digits.repeat(2), 100),
+        // one ring after the other, which needs the numbers to be reused
+        (format!("C{}", "(C1CC1)".repeat(1000)), 1000),
+    ] {
+        let mut builder = Builder::default();
+        read(&smiles, &mut builder, None).unwrap();
+        let atoms = builder.build().expect("atoms");
+        let num_atoms = atoms.len();
+        let mut writer = Writer::default();
+        walk(atoms, &mut writer).expect("walk");
+
+        let mut builder = Builder::default();
+        read(&writer.write(), &mut builder, None).unwrap();
+        let atoms = builder.build().expect("atoms");
+        let num_bonds = atoms.iter().map(|atom| atom.bonds.len()).sum::<usize>() / 2;
+
+        assert_eq!(atoms.len(), num_atoms);
+        assert_eq!(num_bonds, num_atoms - 1 + num_rings);
+    }
+}
+
+#[test]
+fn too_many_open_rings() {
+    // every atom is bonded to all others
+    let num_atoms = 25;
+    let graph = (0..num_atoms)
+        .map(|sid| Atom {
+            kind: AtomKind::Symbol(Symbol::Star),
+            bonds: (0..num_atoms)
+                .filter(|&tid| tid != sid)
+                .map(|tid| Bond::new(BondKind::Elided, tid))
+                .collect(),
+        })
+        .collect();
+
+    assert!(matches!(
+        walk(graph, &mut Writer::default()),
+        Err(yowl::walk::Error::Rnum(_, _))
+    ));
+}
+
+#[test]
 fn smiles_with_single_quotes_are_ignored() {
     let mut writer = Writer::default();
 

@@ -5,6 +5,11 @@ use crate::{
 };
 
 /// Performs a full SMILES depth-first search (DFS) `graph` of atoms, emitting SMILES via [`Follower`].
+///
+/// # Errors
+///
+/// Returns an error if the bonds in `graph` are inconsistent, or if more than 100
+/// rings would be open at the same time, as SMILES has no more ring numbers.
 pub fn walk<F: Follower>(graph: Vec<Atom>, follower: &mut F) -> Result<(), Error> {
     SmilesWalker::new(graph, follower).traverse()
 }
@@ -78,7 +83,7 @@ impl<'a, F: Follower> SmilesWalker<'a, F> {
                     &mut chain,
                 )?;
             } else {
-                process_ring_edge(sid, bond.tid, kind, &mut self.pool, self.follower);
+                process_ring_edge(sid, bond.tid, kind, &mut self.pool, self.follower)?;
             }
         }
         Ok(())
@@ -169,9 +174,11 @@ fn process_ring_edge<F: Follower>(
     kind: BondKind,
     pool: &mut JoinPool,
     follower: &mut F,
-) {
-    let ring_id = pool.hit(sid, tid);
+) -> Result<(), Error> {
+    let ring_id = pool.hit(sid, tid).ok_or(Error::Rnum(sid, tid))?;
     follower.join(kind, ring_id);
+
+    Ok(())
 }
 
 #[cfg(test)]

@@ -14,4 +14,6 @@ pub enum Error {
     IncompatibleBond(usize, usize),
     #[error("A loop was detected at node: {0}")]
     Loop(usize),
+    #[error("Too many rings are open at once to write the bond: ({0}, {1})")]
+    Rnum(usize, usize),
 }
