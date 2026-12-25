@@ -18,7 +18,7 @@ pub enum AtomKind {
     Symbol(Symbol),
     Bracket {
         /// The mass number as written, which doesn't have to be a real isotope of
-        /// the element. `Some(0)` is not the same as `None`.
+        /// the element. An isotope of 0 is read as `None`.
         isotope: Option<u16>,
         symbol: Symbol,
         configuration: Option<Configuration>,

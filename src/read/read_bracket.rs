@@ -74,7 +74,7 @@ fn read_hcount(scanner: &mut Scanner) -> Option<VirtualHydrogen> {
 }
 
 fn read_isotope(scanner: &mut Scanner) -> Option<u16> {
-    let mut value = None;
+    let mut value = 0;
 
     for _ in 0..3 {
         let c = match scanner.peek() {
@@ -84,10 +84,11 @@ fn read_isotope(scanner: &mut Scanner) -> Option<u16> {
         scanner.pop();
 
         // ASCII digit to numeric value (0..9)
-        value = Some(value.unwrap_or(0) * 10 + (c as u16 - '0' as u16));
+        value = value * 10 + (c as u16 - '0' as u16);
     }
 
-    value
+    // OpenSMILES says that [0S] is not [S], but an isotope of 0 makes no sense
+    (value > 0).then_some(value)
 }
 
 // reads parts such as [CH2:1] or [*:999]
@@ -228,6 +229,16 @@ mod tests {
                 map: None
             }))
         )
+    }
+
+    #[test]
+    fn zero_isotope() {
+        for (zero, unspecified) in [("[0S]", "[S]"), ("[000*]", "[*]"), ("[0cH]", "[cH]")] {
+            assert_eq!(
+                read_bracket(&mut Scanner::new(zero)),
+                read_bracket(&mut Scanner::new(unspecified))
+            );
+        }
     }
 
     #[test]

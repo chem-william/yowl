@@ -133,6 +133,7 @@ The output string doesn't match the input string, although both represent the sa
 ## Notes
 Reading a SMILES string is not guaranteed to produce the same SMILES string when written using `writer`. It will always correspond to the same molecule (and if not, please open a bug report!)
 - The temporary IUPAC names for the synthetic elements (such as Uun, Uuu, etc.) are supported for reading, but not writing. As such, a SMILES string with "[Uun]" would get written as "[Ds]".
+- An isotope of 0 is read as no isotope, so `[0S]` is the same as `[S]`. This deviates from OpenSMILES, which says that they are different.
 - Single-quotation marks (`'`) are ignored everywhere in SMILES input. For example, `['Lv']` and `[Lv]` are equivalent. Error reporting will always point to the correct position in the original string, even if there are quotes. Writing the SMILES to disk will be done without single-quotes irrespective of whether the original SMILES string had single-quotes.
 
 ## Why a hard fork
