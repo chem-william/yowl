@@ -177,10 +177,10 @@ impl Node {
     }
 
     fn child(input: Edge, kind: AtomKind) -> Self {
-        Self {
-            kind,
-            edges: vec![input],
-        }
+        // most atoms get more than one edge
+        let mut edges = Vec::with_capacity(4);
+        edges.push(input);
+        Self { kind, edges }
     }
 
     fn add_edge(&mut self, kind: BondKind, target: Target) {
