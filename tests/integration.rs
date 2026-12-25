@@ -244,6 +244,34 @@ fn graph_roundtrip_preserves_chirality() {
 }
 
 #[test]
+fn graph_roundtrip_keeps_single_bonds_between_aromatic_atoms() {
+    // An elided bond between two aromatic atoms is aromatic, so `-` has to be written there.
+    // Expected strings were checked with RDKit to be the same molecule as the input.
+    let cases = [
+        // biphenyl
+        ("c1ccccc1-c1ccccc1", "c(c(cccc1)-c(ccccc2)2)1"),
+        // carbazole, where the single bond is in a ring
+        ("c1ccc2c(c1)-c1ccccc1N2", "c(cc(c(cc1)Nc(ccccc-23)3)-2)1"),
+        // the single bond closes a ring
+        ("c1-2ccccc1Nc1ccccc1-2", "c(c(cccc1)Nc(c(cccc2)-3)2)-31"),
+        ("[nH]1cccc1-[nH0]1cccc1", "[nH](c(ccc1)-[n](cccc2)2)1"),
+        // no `-` if one or both of the atoms are not aromatic
+        ("C-c1ccccc1-C", "Cc(c(cccc1)C)1"),
+        ("C-1-C-C1", "C(CC1)1"),
+    ];
+
+    for (smiles, expected) in cases {
+        let mut builder = Builder::default();
+        read(smiles, &mut builder, None).unwrap();
+        let atoms = builder.build().expect("atoms");
+        let mut writer = Writer::default();
+        walk(atoms, &mut writer).expect("walk");
+
+        assert_eq!(writer.write(), expected, "from {smiles}");
+    }
+}
+
+#[test]
 fn smiles_with_single_quotes_are_ignored() {
     let mut writer = Writer::default();
 

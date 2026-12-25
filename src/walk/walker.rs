@@ -13,6 +13,8 @@ pub fn walk<F: Follower>(graph: Vec<Atom>, follower: &mut F) -> Result<(), Error
 struct SmilesWalker<'a, F: Follower> {
     /// Remaining atoms to visit. `None` means already consumed.
     atoms: Vec<Option<Atom>>,
+    /// Whether each atom is aromatic. Outlives the atoms consumed from `atoms`.
+    aromatic: Vec<bool>,
     /// Pool of ring‐closure trackers.
     pool: JoinPool,
     /// Sink for SMILES events.
@@ -25,9 +27,11 @@ impl<'a, F: Follower> SmilesWalker<'a, F> {
     /// Build a walker from the raw atom list and the follower.
     pub fn new(graph: Vec<Atom>, follower: &'a mut F) -> Self {
         let num_atoms = graph.len();
+        let aromatic = graph.iter().map(Atom::is_aromatic).collect();
         let atoms = graph.into_iter().map(Some).collect();
         SmilesWalker {
             atoms,
+            aromatic,
             pool: JoinPool::new(),
             follower,
             num_atoms,
@@ -61,17 +65,20 @@ impl<'a, F: Follower> SmilesWalker<'a, F> {
             validate_bond_indices(sid, bond.tid, self.num_atoms)?;
             backtrack_and_pop(sid, &mut chain, self.follower);
 
+            let kind = elide_single(bond.kind, self.aromatic[sid] && self.aromatic[bond.tid]);
+
             if let Some(mut child) = self.atoms[bond.tid].take() {
                 process_tree_edge(
                     sid,
                     &bond,
+                    kind,
                     &mut child,
                     self.follower,
                     &mut stack,
                     &mut chain,
                 )?;
             } else {
-                process_ring_edge(sid, &bond, &mut self.pool, self.follower);
+                process_ring_edge(sid, bond.tid, kind, &mut self.pool, self.follower);
             }
         }
         Ok(())
@@ -101,10 +108,20 @@ fn backtrack_and_pop<F: Follower>(sid: usize, chain: &mut Vec<usize>, follower: 
     }
 }
 
+/// Elide a single bond, unless it is between two aromatic atoms. An elided bond
+/// is aromatic there, so the `-` has to be written.
+const fn elide_single(kind: BondKind, both_aromatic: bool) -> BondKind {
+    match kind {
+        BondKind::Single if !both_aromatic => BondKind::Elided,
+        _ => kind,
+    }
+}
+
 /// Handle a tree edge: remove the back-bond, check stereochemistry, push new bonds, and extend.
 fn process_tree_edge<F: Follower>(
     sid: usize,
     bond: &Bond,
+    kind: BondKind,
     child: &mut Atom,
     follower: &mut F,
     stack: &mut Vec<(usize, Bond)>,
@@ -125,12 +142,7 @@ fn process_tree_edge<F: Follower>(
     check_bond_compatibility(bond, &back)?;
 
     chain.push(bond.tid);
-
-    // we elide single bonds, but keep the rest
-    match bond.kind {
-        BondKind::Single => follower.extend(BondKind::Elided, child.kind),
-        _ => follower.extend(bond.kind, child.kind),
-    }
+    follower.extend(kind, child.kind);
 
     Ok(())
 }
@@ -151,13 +163,15 @@ fn check_bond_compatibility(fwd: &Bond, back: &Bond) -> Result<(), Error> {
 }
 
 /// Handle a ring edge: allocate or retrieve a ring number and join.
-fn process_ring_edge<F: Follower>(sid: usize, bond: &Bond, pool: &mut JoinPool, follower: &mut F) {
-    let ring_id = pool.hit(sid, bond.tid);
-    // we force elision of single bonds as we're within a ring
-    match bond.kind {
-        BondKind::Single => follower.join(BondKind::Elided, ring_id),
-        _ => follower.join(bond.kind, ring_id),
-    }
+fn process_ring_edge<F: Follower>(
+    sid: usize,
+    tid: usize,
+    kind: BondKind,
+    pool: &mut JoinPool,
+    follower: &mut F,
+) {
+    let ring_id = pool.hit(sid, tid);
+    follower.join(kind, ring_id);
 }
 
 #[cfg(test)]
