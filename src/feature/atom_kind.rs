@@ -23,6 +23,7 @@ pub enum AtomKind {
         symbol: Symbol,
         configuration: Option<Configuration>,
         hcount: Option<VirtualHydrogen>,
+        /// The charge. A charge of 0 is read as `None`.
         charge: Option<Charge>,
         map: Option<u16>,
     },
