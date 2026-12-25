@@ -7,6 +7,7 @@ repository = "https://github.com/chem-william/yowl/"
 keywords = ["chemistry", "parser", "smiles"]
 categories = ["parser-implementations", "science", "text-processing"]
 edition = "2021"
+rust-version = "1.77"
 readme = "README.md"
 
 [dependencies]
