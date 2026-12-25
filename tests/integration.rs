@@ -412,6 +412,18 @@ fn atom_bonded_to_itself() {
 }
 
 #[test]
+fn empty_smiles_has_no_atoms() {
+    let mut builder = Builder::default();
+    read("", &mut builder, None).unwrap();
+    let atoms = builder.build().expect("atoms");
+    assert!(atoms.is_empty());
+
+    let mut writer = Writer::default();
+    walk(&atoms, &mut writer).expect("walk");
+    assert_eq!(writer.write(), "");
+}
+
+#[test]
 fn smiles_with_single_quotes_are_ignored() {
     let mut writer = Writer::default();
 

@@ -23,6 +23,8 @@ use crate::walk::Follower;
 /// }
 /// ```
 ///
+/// An empty string is a valid SMILES string without atoms.
+///
 /// # Errors
 ///
 /// Returns a [`ReadError`] if `smiles` is not a valid SMILES string. The
@@ -34,18 +36,13 @@ pub fn read<F: Follower>(
     mut trace: Option<&mut Trace>,
 ) -> Result<(), ReadError> {
     let mut scanner = Scanner::new(smiles);
-    // Did we actually read something?
-    let got_something = read_smiles(None, &mut scanner, follower, &mut trace)?.is_some();
-    let at_end = scanner.is_done();
+    read_smiles(None, &mut scanner, follower, &mut trace)?;
 
-    match (got_something, at_end) {
-        // Successfully read and consumed the whole string
-        (true, true) => Ok(()),
-        // Read nothing but exactly at end of input
-        (false, true) => Err(ReadError::EndOfLine),
-        // first: Read nothing and still have chars
-        // second: Read something but there's leftover garbage
-        (false | true, false) => Err(ReadError::Character(scanner.cursor())),
+    if scanner.is_done() {
+        Ok(())
+    } else {
+        // There's leftover garbage
+        Err(ReadError::Character(scanner.cursor()))
     }
 }
 
@@ -226,7 +223,8 @@ mod read {
     fn blank() {
         let mut writer = Writer::default();
 
-        assert_eq!(read("", &mut writer, None), Err(ReadError::EndOfLine))
+        assert_eq!(read("", &mut writer, None), Ok(()));
+        assert_eq!(writer.write(), "");
     }
 
     #[test]
