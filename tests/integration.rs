@@ -210,6 +210,19 @@ fn counterclockwise_smiles() {
 }
 
 #[test]
+fn numbered_configurations_are_written_as_read() {
+    for (class, count) in [("SP", 3), ("TB", 20), ("OH", 30)] {
+        for number in 1..=count {
+            let smiles = format!("C[As@{class}{number}](F)(Cl)(Br)N");
+            let mut writer = Writer::default();
+            read(&smiles, &mut writer, None).unwrap();
+
+            assert_eq!(writer.write(), smiles);
+        }
+    }
+}
+
+#[test]
 fn graph_roundtrip_preserves_chirality() {
     // Expected strings were checked with RDKit to be the same stereoisomer as the input.
     // The ring closures make `walk` reach the stereocenters from a different neighbor than `read`.
