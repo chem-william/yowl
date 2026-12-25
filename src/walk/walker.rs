@@ -15,8 +15,8 @@ use crate::{
 ///
 /// Also returns an error if the neighbors of an atom with a configuration other
 /// than `@` or `@@` have to be reordered. This is not supported yet.
-pub fn walk<F: Follower>(graph: Vec<Atom>, follower: &mut F) -> Result<(), Error> {
-    let parents = find_parents(&graph)?;
+pub fn walk<F: Follower>(graph: &[Atom], follower: &mut F) -> Result<(), Error> {
+    let parents = find_parents(graph)?;
 
     SmilesWalker {
         graph,
@@ -66,8 +66,7 @@ fn find_parents(graph: &[Atom]) -> Result<Vec<Option<usize>>, Error> {
 
 /// Encapsulates all global state for a SMILES traversal.
 struct SmilesWalker<'a, F: Follower> {
-    /// The atoms. Their bonds are taken out once they are visited.
-    graph: Vec<Atom>,
+    graph: &'a [Atom],
     /// The atom from which each atom is reached.
     parents: Vec<Option<usize>>,
     /// Pool of ring‐closure trackers.
@@ -76,7 +75,7 @@ struct SmilesWalker<'a, F: Follower> {
     follower: &'a mut F,
 }
 
-impl<F: Follower> SmilesWalker<'_, F> {
+impl<'a, F: Follower> SmilesWalker<'a, F> {
     /// Iterate each root ID in order and write the atoms that are reached from it.
     fn traverse(&mut self) -> Result<(), Error> {
         for id in 0..self.graph.len() {
@@ -98,7 +97,7 @@ impl<F: Follower> SmilesWalker<'_, F> {
         // Standard DFS loop
         while let Some((sid, bond)) = stack.pop() {
             backtrack_and_pop(sid, &mut chain, self.follower);
-            self.visit(bond.tid, Some((sid, &bond)), &mut stack)?;
+            self.visit(bond.tid, Some((sid, bond)), &mut stack)?;
             chain.push(bond.tid);
         }
         Ok(())
@@ -111,10 +110,9 @@ impl<F: Follower> SmilesWalker<'_, F> {
         &mut self,
         id: usize,
         incoming: Option<(usize, &Bond)>,
-        stack: &mut Vec<(usize, Bond)>,
+        stack: &mut Vec<(usize, &'a Bond)>,
     ) -> Result<(), Error> {
         let mut kind = self.graph[id].kind;
-        let bonds = std::mem::take(&mut self.graph[id].bonds);
 
         let mut back_bond = None;
         let mut ring_bonds = Vec::new();
@@ -123,7 +121,7 @@ impl<F: Follower> SmilesWalker<'_, F> {
         // Neighbors are written in the order parent, ring closures, children. Count
         // how often two of them are swapped to get there, as it affects `@` and `@@`.
         let mut swaps = 0;
-        for (idx, bond) in bonds.into_iter().enumerate() {
+        for (idx, bond) in self.graph[id].bonds.iter().enumerate() {
             if self.parents[id] == Some(bond.tid) {
                 // A virtual hydrogen is in front of all neighbors except the parent.
                 swaps += idx + usize::from(kind.has_virtual_hydrogen());
@@ -143,7 +141,7 @@ impl<F: Follower> SmilesWalker<'_, F> {
 
         if let Some((sid, bond)) = incoming {
             let back_bond = back_bond.ok_or(Error::HalfBond(sid, id))?;
-            check_bond_compatibility(bond, &back_bond)?;
+            check_bond_compatibility(bond, back_bond)?;
             self.follower.extend(self.written_kind(sid, bond), kind);
         } else {
             self.follower.root(kind);
@@ -152,7 +150,7 @@ impl<F: Follower> SmilesWalker<'_, F> {
         for bond in ring_bonds {
             let rnum = self.pool.hit(id, bond.tid);
             let rnum = rnum.ok_or(Error::Rnum(id, bond.tid))?;
-            self.follower.join(self.written_kind(id, &bond), rnum);
+            self.follower.join(self.written_kind(id, bond), rnum);
         }
 
         Ok(())
@@ -231,7 +229,7 @@ mod tests {
                 bonds: vec![Bond::new(BondKind::Elided, 0)],
             },
         ];
-        walk(graph, &mut writer).unwrap();
+        walk(&graph, &mut writer).unwrap();
         assert_eq!(writer.write(), "CO");
     }
 
@@ -249,7 +247,7 @@ mod tests {
                 bonds: vec![],
             },
         ];
-        walk(graph, &mut writer).unwrap();
+        walk(&graph, &mut writer).unwrap();
         assert_eq!(writer.write(), "C.O");
     }
 
@@ -287,7 +285,7 @@ mod tests {
                 ],
             },
         ];
-        walk(graph, &mut writer).unwrap();
+        walk(&graph, &mut writer).unwrap();
         assert_eq!(writer.write(), "C1CCC1");
     }
 
@@ -337,7 +335,7 @@ mod tests {
                 ],
             },
         ];
-        walk(graph, &mut writer).unwrap();
+        walk(&graph, &mut writer).unwrap();
         assert_eq!(writer.write(), "C=1CCCC=1");
     }
 
@@ -387,7 +385,7 @@ mod tests {
                 ],
             },
         ];
-        walk(graph, &mut writer).unwrap();
+        walk(&graph, &mut writer).unwrap();
         assert_eq!(writer.write(), "C1=CCC=C1");
     }
 
@@ -405,7 +403,7 @@ mod tests {
                 bonds: vec![Bond::new(BondKind::Down, 0)],
             },
         ];
-        walk(graph, &mut writer).unwrap();
+        walk(&graph, &mut writer).unwrap();
         assert_eq!(writer.write(), "*/*");
     }
 }

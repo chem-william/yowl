@@ -1,6 +1,7 @@
 use thiserror::Error;
 
 #[derive(Debug, PartialEq, Eq, Error)]
+#[non_exhaustive]
 pub enum Error {
     #[error("join error")]
     Join(usize, usize),

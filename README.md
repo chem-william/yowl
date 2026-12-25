@@ -120,7 +120,7 @@ fn main() -> Result<(), ReadError> {
     let atoms = builder.build().expect("atoms");
     let mut writer = Writer::default();
 
-    walk(atoms, &mut writer).expect("walk");
+    walk(&atoms, &mut writer).expect("walk");
 
     assert_eq!(writer.write(), "c1ccccc1[37Cl]");
 

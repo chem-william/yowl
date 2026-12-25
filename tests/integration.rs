@@ -207,7 +207,7 @@ fn counterclockwise_smiles() {
     let atoms = builder.build().expect("atoms");
     let mut writer = Writer::default();
     dbg!(&atoms);
-    let _ = walk(atoms, &mut writer);
+    let _ = walk(&atoms, &mut writer);
     dbg!(writer.write());
 }
 
@@ -252,7 +252,7 @@ fn graph_roundtrip_preserves_chirality() {
         read(smiles, &mut builder, None).unwrap();
         let atoms = builder.build().expect("atoms");
         let mut writer = Writer::default();
-        walk(atoms, &mut writer).expect("walk");
+        walk(&atoms, &mut writer).expect("walk");
 
         assert_eq!(writer.write(), expected, "from {smiles}");
     }
@@ -280,7 +280,7 @@ fn graph_roundtrip_keeps_single_bonds_between_aromatic_atoms() {
         read(smiles, &mut builder, None).unwrap();
         let atoms = builder.build().expect("atoms");
         let mut writer = Writer::default();
-        walk(atoms, &mut writer).expect("walk");
+        walk(&atoms, &mut writer).expect("walk");
 
         assert_eq!(writer.write(), expected, "from {smiles}");
     }
@@ -302,7 +302,7 @@ fn graph_roundtrip_with_many_rings() {
         let atoms = builder.build().expect("atoms");
         let num_atoms = atoms.len();
         let mut writer = Writer::default();
-        walk(atoms, &mut writer).expect("walk");
+        walk(&atoms, &mut writer).expect("walk");
 
         let mut builder = Builder::default();
         read(&writer.write(), &mut builder, None).unwrap();
@@ -328,7 +328,7 @@ fn ring_numbers_are_written_before_branches() {
         let mut builder = Builder::default();
         read(smiles, &mut builder, None).unwrap();
         let mut writer = Writer::default();
-        walk(builder.build().expect("atoms"), &mut writer).expect("walk");
+        walk(&builder.build().expect("atoms"), &mut writer).expect("walk");
         let written = writer.write();
 
         let ring_after_branch = written.split(')').skip(1).any(|rest| {
@@ -345,7 +345,7 @@ fn reordering_non_tetrahedral_configurations_is_unsupported() {
     let mut builder = Builder::default();
     read("N1CC[Pt@SP1](F)(Cl)N1", &mut builder, None).unwrap();
     assert_eq!(
-        walk(builder.build().expect("atoms"), &mut Writer::default()),
+        walk(&builder.build().expect("atoms"), &mut Writer::default()),
         Err(yowl::walk::Error::UnsupportedConfiguration(3))
     );
 
@@ -354,7 +354,7 @@ fn reordering_non_tetrahedral_configurations_is_unsupported() {
         let mut builder = Builder::default();
         read(smiles, &mut builder, None).unwrap();
         let mut writer = Writer::default();
-        walk(builder.build().expect("atoms"), &mut writer).expect("walk");
+        walk(&builder.build().expect("atoms"), &mut writer).expect("walk");
         assert_eq!(writer.write(), smiles);
     }
 }
@@ -364,7 +364,7 @@ fn duplicate_bond() {
     let mut builder = Builder::default();
     read("C12CCCCC12", &mut builder, None).unwrap();
     assert_eq!(
-        walk(builder.build().expect("atoms"), &mut Writer::default()),
+        walk(&builder.build().expect("atoms"), &mut Writer::default()),
         Err(yowl::walk::Error::DuplicateBond(0, 5))
     );
 }
@@ -373,7 +373,7 @@ fn duplicate_bond() {
 fn too_many_open_rings() {
     // every atom is bonded to all others
     let num_atoms = 25;
-    let graph = (0..num_atoms)
+    let graph: Vec<_> = (0..num_atoms)
         .map(|sid| Atom {
             kind: AtomKind::Symbol(Symbol::Star),
             bonds: (0..num_atoms)
@@ -384,7 +384,7 @@ fn too_many_open_rings() {
         .collect();
 
     assert!(matches!(
-        walk(graph, &mut Writer::default()),
+        walk(&graph, &mut Writer::default()),
         Err(yowl::walk::Error::Rnum(_, _))
     ));
 }
