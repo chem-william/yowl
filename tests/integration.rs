@@ -319,6 +319,27 @@ fn too_many_open_rings() {
 }
 
 #[test]
+fn atom_bonded_to_itself() {
+    let cases = [
+        ("C11", 0),
+        ("CC11", 1),
+        ("C1CC122", 2),
+        ("C=1-1", 0), // reported as a loop even though the bonds don't match
+    ];
+
+    for (smiles, atom_idx) in cases {
+        let mut builder = Builder::default();
+        read(smiles, &mut builder, None).unwrap();
+        assert_eq!(builder.build(), Err(Error::Loop(atom_idx)), "{smiles}");
+    }
+
+    // `1` is closed and then opened again, which is not a loop
+    let mut builder = Builder::default();
+    read("C1CC11CC1", &mut builder, None).unwrap();
+    assert!(builder.build().is_ok());
+}
+
+#[test]
 fn smiles_with_single_quotes_are_ignored() {
     let mut writer = Writer::default();
 

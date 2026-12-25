@@ -47,7 +47,8 @@ impl Builder {
     /// # Errors
     ///
     /// Returns an error if the bonds of a ring closure are incompatible, if a ring
-    /// is left unclosed, or if directional bonds around a double bond conflict.
+    /// is left unclosed, if an atom is bonded to itself, or if directional bonds
+    /// around a double bond conflict.
     ///
     /// Also returns an error if an atom other than a root has both hydrogens and
     /// a configuration other than `@` or `@@`, as in `C[Pt@SP1H](F)Cl`. This is
@@ -125,6 +126,8 @@ impl Follower for Builder {
             // Try to reconcile bond‐kinds. If they match up, rewrite the placeholder
             // to point back to `sid`, then add the complementary edge on `sid`.
             match reconcile(edge.kind, bond_kind) {
+                // The ring is closed at the atom that opened it.
+                _ if tid == sid => self.errors.push(Error::Loop(sid)),
                 Some((left_kind, right_kind)) => {
                     // Overwrite the placeholder on `tid` so it points to `sid` now:
                     edge.target = Target::Id(sid);

@@ -10,4 +10,6 @@ pub enum Error {
     Stereo(usize),
     #[error("configuration of atom {0} is not supported together with hydrogens")]
     UnsupportedConfiguration(usize),
+    #[error("atom {0} is bonded to itself")]
+    Loop(usize),
 }
