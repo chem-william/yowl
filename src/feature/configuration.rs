@@ -95,7 +95,7 @@ impl fmt::Display for Configuration {
                 Self::TB17 => "@TB17",
                 Self::TB18 => "@TB18",
                 Self::TB19 => "@TB19",
-                Self::TB20 => "@TH20",
+                Self::TB20 => "@TB20",
                 Self::OH1 => "@OH1",
                 Self::OH2 => "@OH2",
                 Self::OH3 => "@OH3",

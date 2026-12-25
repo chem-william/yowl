@@ -70,7 +70,7 @@ impl Builder {
                     .into_iter()
                     .map(|edge| match edge.target {
                         Target::Id(tid) => Ok(Bond::new(edge.kind, tid)),
-                        Target::Rnum(ring_idx, _, _) => Err(Error::Rnum(ring_idx)),
+                        Target::Rnum(ring_idx) => Err(Error::Rnum(ring_idx)),
                     })
                     .collect::<Result<Vec<_>, _>>()?;
 
@@ -145,10 +145,10 @@ impl Follower for Builder {
             // --- “opening” the ring for the first time: ---
             //
             // No previous entry existed for `rnum`, so store `rnum -> (sid, edge_idx)`
-            // and emit a placeholder edge on `sid` that carries (ring_idx, sid, rnum).
+            // and emit a placeholder edge on `sid` that carries the ring_idx.
             let placeholder_idx = self.graph[sid].edges.len();
             self.opens.insert(rnum, (sid, placeholder_idx));
-            self.graph[sid].add_edge(bond_kind, Target::Rnum(self.ring_idx, sid, rnum));
+            self.graph[sid].add_edge(bond_kind, Target::Rnum(self.ring_idx));
         }
 
         // Bump the global ring‐ID counter no matter which branch we took.
@@ -177,10 +177,10 @@ impl Node {
     }
 
     fn child(input: Edge, kind: AtomKind) -> Self {
-        Self {
-            kind,
-            edges: vec![input],
-        }
+        // most atoms get more than one edge
+        let mut edges = Vec::with_capacity(4);
+        edges.push(input);
+        Self { kind, edges }
     }
 
     fn add_edge(&mut self, kind: BondKind, target: Target) {
@@ -252,8 +252,8 @@ impl Edge {
 #[derive(Debug, PartialEq)]
 enum Target {
     Id(usize),
-    // ring_idx, sid, rnum
-    Rnum(usize, usize, Rnum),
+    // ring_idx
+    Rnum(usize),
 }
 
 #[cfg(test)]

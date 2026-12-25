@@ -1,6 +1,10 @@
-use criterion::{criterion_group, criterion_main, Criterion};
-use yowl::graph::Builder;
+use std::hint::black_box;
+
+use criterion::{criterion_group, criterion_main, BatchSize, Criterion};
+use yowl::graph::{Atom, Builder};
 use yowl::read::read;
+use yowl::walk::walk;
+use yowl::write::Writer;
 
 const SMILES_STRINGS: [&str; 13] = [
     "CO",                                                                        // Simple molecule
@@ -29,5 +33,33 @@ fn benchmark_smiles_parsing(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, benchmark_smiles_parsing);
+fn build_graphs() -> Vec<Vec<Atom>> {
+    SMILES_STRINGS
+        .iter()
+        .map(|smiles| {
+            let mut builder = Builder::default();
+            read(smiles, &mut builder, None).unwrap();
+            builder.build().unwrap()
+        })
+        .collect()
+}
+
+fn benchmark_smiles_writing(c: &mut Criterion) {
+    c.bench_function("write_smiles", |b| {
+        // `walk` consumes the graph, so every iteration needs new ones
+        b.iter_batched(
+            build_graphs,
+            |graphs| {
+                for graph in graphs {
+                    let mut writer = Writer::default();
+                    walk(graph, &mut writer).unwrap();
+                    black_box(writer.write());
+                }
+            },
+            BatchSize::SmallInput,
+        );
+    });
+}
+
+criterion_group!(benches, benchmark_smiles_parsing, benchmark_smiles_writing);
 criterion_main!(benches);

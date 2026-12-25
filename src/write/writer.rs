@@ -1,3 +1,5 @@
+use std::fmt::{Display, Write};
+
 use crate::feature::{AtomKind, BondKind, Rnum};
 use crate::walk::Follower;
 
@@ -17,43 +19,52 @@ use crate::walk::Follower;
 /// ```
 #[derive(Debug, PartialEq, Eq, Default)]
 pub struct Writer {
-    stack: Vec<String>,
+    output: String,
+    /// Where each atom on the current path starts in `output`.
+    starts: Vec<usize>,
 }
 
 impl Writer {
     #[must_use]
     pub fn write(self) -> String {
-        self.stack.join("")
+        self.output
+    }
+
+    fn push(&mut self, part: impl Display) {
+        write!(self.output, "{part}").expect("write to string");
     }
 }
 
 impl Follower for Writer {
     fn root(&mut self, root: AtomKind) {
-        if self.stack.is_empty() {
-            self.stack.push(root.to_string());
-        } else {
-            self.stack.push(".".to_string() + &root.to_string());
+        self.starts.push(self.output.len());
+        if self.starts.len() > 1 {
+            self.output.push('.');
         }
+        self.push(root);
     }
 
     fn extend(&mut self, bond_kind: BondKind, atom_kind: AtomKind) {
-        self.stack
-            .push(bond_kind.to_string() + &atom_kind.to_string());
+        self.starts.push(self.output.len());
+        self.push(bond_kind);
+        self.push(atom_kind);
     }
 
     fn join(&mut self, bond_kind: BondKind, rnum: Rnum) {
-        let last = self.stack.last_mut().expect("last");
+        assert!(!self.starts.is_empty(), "no atom to join");
 
-        last.push_str(&(bond_kind.to_string() + &rnum.to_string()));
+        self.push(bond_kind);
+        self.push(rnum);
     }
 
     fn pop(&mut self, depth: usize) {
-        assert!(depth < self.stack.len(), "overpop");
+        assert!(depth < self.starts.len(), "overpop");
 
-        let chain = self.stack.split_off(self.stack.len() - depth);
-        let last = self.stack.last_mut().expect("last");
-
-        last.push_str(&("(".to_string() + &chain.join("") + ")"));
+        let branch = self.starts.split_off(self.starts.len() - depth);
+        if let Some(&start) = branch.first() {
+            self.output.insert(start, '(');
+            self.output.push(')');
+        }
     }
 }
 
@@ -163,5 +174,15 @@ mod write {
         writer.extend(BondKind::Double, AtomKind::Symbol(Symbol::Star));
 
         assert_eq!(writer.write(), "*(*(-*)*)=*")
+    }
+
+    #[test]
+    fn pop_nothing() {
+        let mut writer = Writer::default();
+
+        writer.root(AtomKind::Symbol(Symbol::Star));
+        writer.pop(0);
+
+        assert_eq!(writer.write(), "*")
     }
 }
