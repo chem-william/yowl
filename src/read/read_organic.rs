@@ -3,129 +3,45 @@ use crate::Element;
 use super::{error::ReadError, missing_character::missing_character, scanner::Scanner};
 use crate::feature::{AtomKind, Symbol};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AtomToken {
-    Aromatic(Element),
-    Aliphatic(Element),
-    Star,
-}
-
-/// Try to consume one organic‐atom token (e.g. “c” or “Cl”).
-fn next_atom_token(scanner: &mut Scanner) -> Result<Option<AtomToken>, ReadError> {
-    match scanner.peek() {
-        // we first check for a star (wildcard element)
-        Some('*') => {
-            scanner.pop();
-            Ok(Some(AtomToken::Star))
-        }
-
-        // aromatic (lowercase single letters)
-        Some('b') => {
-            scanner.pop();
-            Ok(Some(AtomToken::Aromatic(Element::B)))
-        }
-        Some('c') => {
-            scanner.pop();
-            Ok(Some(AtomToken::Aromatic(Element::C)))
-        }
-        Some('n') => {
-            scanner.pop();
-            Ok(Some(AtomToken::Aromatic(Element::N)))
-        }
-        Some('o') => {
-            scanner.pop();
-            Ok(Some(AtomToken::Aromatic(Element::O)))
-        }
-        Some('p') => {
-            scanner.pop();
-            Ok(Some(AtomToken::Aromatic(Element::P)))
-        }
-        Some('s') => {
-            scanner.pop();
-            Ok(Some(AtomToken::Aromatic(Element::S)))
-        }
-
-        // aliphatic: two-char combos first
-        Some('B') => {
-            scanner.pop();
-            if scanner.peek() == Some('r') {
-                scanner.pop();
-                Ok(Some(AtomToken::Aliphatic(Element::Br)))
-            } else {
-                Ok(Some(AtomToken::Aliphatic(Element::B)))
-            }
-        }
-        Some('C') => {
-            scanner.pop();
-            if scanner.peek() == Some('l') {
-                scanner.pop();
-                Ok(Some(AtomToken::Aliphatic(Element::Cl)))
-            } else {
-                Ok(Some(AtomToken::Aliphatic(Element::C)))
-            }
-        }
-        Some('T') => {
-            scanner.pop();
-            if scanner.peek() == Some('s') {
-                scanner.pop();
-                Ok(Some(AtomToken::Aliphatic(Element::Ts)))
-            } else {
-                Err(missing_character(scanner))
-            }
-        }
-        Some('A') => {
-            scanner.pop();
-            if scanner.peek() == Some('t') {
-                scanner.pop();
-                Ok(Some(AtomToken::Aliphatic(Element::At)))
-            } else {
-                Err(missing_character(scanner))
-            }
-        }
-
-        // aliphatic: rest of single uppercase letters
-        Some('N') => {
-            scanner.pop();
-            Ok(Some(AtomToken::Aliphatic(Element::N)))
-        }
-        Some('O') => {
-            scanner.pop();
-            Ok(Some(AtomToken::Aliphatic(Element::O)))
-        }
-        Some('P') => {
-            scanner.pop();
-            Ok(Some(AtomToken::Aliphatic(Element::P)))
-        }
-        Some('S') => {
-            scanner.pop();
-            Ok(Some(AtomToken::Aliphatic(Element::S)))
-        }
-        Some('F') => {
-            scanner.pop();
-            Ok(Some(AtomToken::Aliphatic(Element::F)))
-        }
-        Some('I') => {
-            scanner.pop();
-            Ok(Some(AtomToken::Aliphatic(Element::I)))
-        }
-
-        // no match → not an organic atom here
-        _ => Ok(None),
-    }
-}
-
+/// Reads an atom that can be written without brackets, such as `c` or `Cl`.
 pub fn read_organic(scanner: &mut Scanner) -> Result<Option<AtomKind>, ReadError> {
-    if let Some(token) = next_atom_token(scanner)? {
-        // map raw token → domain type
-        let kind = match token {
-            AtomToken::Aromatic(element) => AtomKind::Symbol(Symbol::Aromatic(element)),
-            AtomToken::Aliphatic(a) => AtomKind::Symbol(Symbol::Aliphatic(a)),
-            AtomToken::Star => AtomKind::Symbol(Symbol::Star),
-        };
-        Ok(Some(kind))
-    } else {
-        Ok(None)
-    }
+    let symbol = match scanner.peek() {
+        Some('*') => Symbol::Star,
+
+        Some('b') => Symbol::Aromatic(Element::B),
+        Some('c') => Symbol::Aromatic(Element::C),
+        Some('n') => Symbol::Aromatic(Element::N),
+        Some('o') => Symbol::Aromatic(Element::O),
+        Some('p') => Symbol::Aromatic(Element::P),
+        Some('s') => Symbol::Aromatic(Element::S),
+
+        Some('N') => Symbol::Aliphatic(Element::N),
+        Some('O') => Symbol::Aliphatic(Element::O),
+        Some('P') => Symbol::Aliphatic(Element::P),
+        Some('S') => Symbol::Aliphatic(Element::S),
+        Some('F') => Symbol::Aliphatic(Element::F),
+        Some('I') => Symbol::Aliphatic(Element::I),
+
+        // these may have a second letter
+        Some(first @ ('A' | 'B' | 'C' | 'T')) => {
+            scanner.pop();
+            let element = match (first, scanner.peek()) {
+                ('A', Some('t')) => Element::At,
+                ('B', Some('r')) => Element::Br,
+                ('C', Some('l')) => Element::Cl,
+                ('T', Some('s')) => Element::Ts,
+                ('B', _) => return Ok(Some(AtomKind::Symbol(Symbol::Aliphatic(Element::B)))),
+                ('C', _) => return Ok(Some(AtomKind::Symbol(Symbol::Aliphatic(Element::C)))),
+                _ => return Err(missing_character(scanner)),
+            };
+            Symbol::Aliphatic(element)
+        }
+
+        _ => return Ok(None),
+    };
+    scanner.pop();
+
+    Ok(Some(AtomKind::Symbol(symbol)))
 }
 
 #[cfg(test)]
