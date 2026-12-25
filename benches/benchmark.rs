@@ -1,6 +1,6 @@
 use std::hint::black_box;
 
-use criterion::{criterion_group, criterion_main, BatchSize, Criterion};
+use criterion::{criterion_group, criterion_main, Criterion};
 use yowl::graph::{Atom, Builder};
 use yowl::read::read;
 use yowl::walk::walk;
@@ -46,18 +46,14 @@ fn build_graphs() -> Vec<Vec<Atom>> {
 
 fn benchmark_smiles_writing(c: &mut Criterion) {
     c.bench_function("write_smiles", |b| {
-        // `walk` consumes the graph, so every iteration needs new ones
-        b.iter_batched(
-            build_graphs,
-            |graphs| {
-                for graph in graphs {
-                    let mut writer = Writer::default();
-                    walk(graph, &mut writer).unwrap();
-                    black_box(writer.write());
-                }
-            },
-            BatchSize::SmallInput,
-        );
+        let graphs = build_graphs();
+        b.iter(|| {
+            for graph in &graphs {
+                let mut writer = Writer::default();
+                walk(graph, &mut writer).unwrap();
+                black_box(writer.write());
+            }
+        });
     });
 }
 
