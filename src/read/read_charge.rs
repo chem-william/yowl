@@ -1,50 +1,5 @@
-use std::convert::TryInto;
-
 use super::scanner::Scanner;
 use crate::feature::Charge;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ChargeToken {
-    /// +n or -n, where n ∈ 0..=15
-    Signed(i8),
-    /// “++” → +2
-    Plus2,
-    /// “--” → −2
-    Minus2,
-    /// “+” → +1
-    Plus1,
-    /// “-” → −1
-    Minus1,
-}
-
-fn next_charge_token(scanner: &mut Scanner) -> Option<ChargeToken> {
-    match scanner.peek() {
-        Some('+') => {
-            scanner.pop();
-            // try multi-digit or default
-            if let Some(n) = lex_fifteen(scanner) {
-                Some(ChargeToken::Signed(n))
-            } else if scanner.peek() == Some('+') {
-                scanner.pop();
-                Some(ChargeToken::Plus2)
-            } else {
-                Some(ChargeToken::Plus1)
-            }
-        }
-        Some('-') => {
-            scanner.pop();
-            if let Some(n) = lex_fifteen(scanner) {
-                Some(ChargeToken::Signed(-n))
-            } else if scanner.peek() == Some('-') {
-                scanner.pop();
-                Some(ChargeToken::Minus2)
-            } else {
-                Some(ChargeToken::Minus1)
-            }
-        }
-        _ => None,
-    }
-}
 
 /// Reads a number with one or two digits. The second digit is left alone if it
 /// would make the number larger than 15.
@@ -68,17 +23,28 @@ fn peek_digit(scanner: &Scanner) -> Option<i8> {
     Some(i8::try_from(digit).expect("digit as i8"))
 }
 
-/// Reads a charge. A charge of 0, as in `[C+0]`, is the same as no charge.
+/// Reads the signs that repeat `sign`, which was already read, and returns how many
+/// there are in total. Signs after the fifteenth are left alone.
+fn count_signs(scanner: &mut Scanner, sign: char) -> i8 {
+    let mut count = 1;
+    while count < Charge::MAX && scanner.peek() == Some(sign) {
+        scanner.pop();
+        count += 1;
+    }
+
+    count
+}
+
+/// Reads a charge, either with a number, as in `[Fe+3]`, or with repeated signs, as
+/// in `[Fe+++]`. A charge of 0, as in `[C+0]`, is the same as no charge.
 pub fn read_charge(scanner: &mut Scanner) -> Option<Charge> {
-    let tok = next_charge_token(scanner)?;
-    let raw = match tok {
-        ChargeToken::Signed(n) => n,
-        ChargeToken::Plus2 => 2,
-        ChargeToken::Minus2 => -2,
-        ChargeToken::Plus1 => 1,
-        ChargeToken::Minus1 => -1,
-    };
-    (raw != 0).then(|| raw.try_into().expect("valid Charge"))
+    let sign = scanner.peek().filter(|sign| matches!(sign, '+' | '-'))?;
+    scanner.pop();
+
+    let size = lex_fifteen(scanner).unwrap_or_else(|| count_signs(scanner, sign));
+    let value = if sign == '-' { -size } else { size };
+
+    (value != 0).then(|| Charge::new(value).expect("valid Charge"))
 }
 
 #[cfg(test)]
@@ -135,12 +101,15 @@ mod tests {
     }
 
     #[test]
-    fn sign_only() {
-        for after in AFTER {
-            check(&format!("+{after}"), 1, 1);
-            check(&format!("-{after}"), -1, 1);
-            check(&format!("++{after}"), 2, 2);
-            check(&format!("--{after}"), -2, 2);
+    fn signs_only() {
+        // every charge from `+` to fifteen `+`, and the same for `-`
+        for value in 1..=Charge::MAX {
+            let used = usize::try_from(value).expect("value as usize");
+
+            for after in AFTER {
+                check(&format!("{}{after}", "+".repeat(used)), value, used);
+                check(&format!("{}{after}", "-".repeat(used)), -value, used);
+            }
         }
     }
 
@@ -163,12 +132,13 @@ mod tests {
             ("+01", 1, 3),
             ("-09", -9, 3),
             ("+015", 1, 3),
-            // at most two signs, and only if they are the same
-            ("+++", 2, 2),
-            ("---", -2, 2),
+            // at most fifteen signs, and only if they are the same
+            ("++++++++++++++++", 15, 15),
+            ("----------------", -15, 15),
             ("+-", 1, 1),
             ("-+", -1, 1),
-            // either a number or a second sign
+            ("+++-", 3, 3),
+            // either a number or more signs
             ("++2", 2, 2),
             ("--2", -2, 2),
             ("+2+", 2, 2),
