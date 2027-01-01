@@ -412,6 +412,46 @@ fn atom_bonded_to_itself() {
 }
 
 #[test]
+fn any_bonds() {
+    // (input, written from the graph, implicit hydrogens of each atom)
+    let cases = [
+        ("C~C", "C~C", vec![4, 4]),
+        ("C=C~C", "C=C~C", vec![2, 2, 4]),
+        ("C(~O)C", "C(~O)C", vec![3, 2, 3]),
+        ("N~[Fe]", "N~[Fe]", vec![3, 0]),
+        ("c1ccccc1~C", "c1c(cccc1)~C", vec![1, 1, 1, 1, 1, 1, 4]),
+        // The bond can be on either side of a ring closure
+        ("C~1CC~1", "C1~CC1", vec![3, 2, 3]),
+        ("C~1CC1", "C1~CC1", vec![3, 2, 3]),
+        ("C1CC~1", "C1~CC1", vec![3, 2, 3]),
+    ];
+
+    for (smiles, expected, hydrogens) in cases {
+        let mut writer = Writer::default();
+        read(smiles, &mut writer, None).unwrap();
+        assert_eq!(writer.write(), smiles);
+
+        let mut builder = Builder::default();
+        read(smiles, &mut builder, None).unwrap();
+        let atoms = builder.build().expect("atoms");
+        let counts: Vec<u8> = atoms.iter().map(Atom::suppressed_hydrogens).collect();
+        assert_eq!(counts, hydrogens, "{smiles}");
+
+        let mut writer = Writer::default();
+        walk(&atoms, &mut writer).expect("walk");
+        assert_eq!(writer.write(), expected, "{smiles}");
+    }
+}
+
+#[test]
+fn any_bond_does_not_match_other_ring_closure_bond() {
+    let mut builder = Builder::default();
+    read("C~1CC-1", &mut builder, None).unwrap();
+
+    assert!(matches!(builder.build(), Err(Error::Join(..))));
+}
+
+#[test]
 fn empty_smiles_has_no_atoms() {
     let mut builder = Builder::default();
     read("", &mut builder, None).unwrap();
