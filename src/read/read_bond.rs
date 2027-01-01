@@ -10,6 +10,7 @@ enum BondToken {
     Aromatic,
     Up,
     Down,
+    Any,
     Elided,
 }
 
@@ -22,6 +23,8 @@ fn next_bond_token(scanner: &mut Scanner) -> BondToken {
         Some(':') => BondToken::Aromatic,
         Some('/') => BondToken::Up,
         Some('\\') => BondToken::Down,
+        // Not in OpenSMILES, but RDKit reads and writes it
+        Some('~') => BondToken::Any,
         _ => BondToken::Elided,
     };
     // only consume if it wasn’t elided
@@ -40,6 +43,7 @@ pub fn read_bond(scanner: &mut Scanner) -> BondKind {
         BondToken::Aromatic => BondKind::Aromatic,
         BondToken::Up => BondKind::Up,
         BondToken::Down => BondKind::Down,
+        BondToken::Any => BondKind::Any,
         BondToken::Elided => BondKind::Elided,
     }
 }
@@ -102,5 +106,12 @@ mod tests {
         let mut scanner = Scanner::new("\\");
 
         assert_eq!(read_bond(&mut scanner), BondKind::Down);
+    }
+
+    #[test]
+    fn any() {
+        let mut scanner = Scanner::new("~");
+
+        assert_eq!(read_bond(&mut scanner), BondKind::Any);
     }
 }

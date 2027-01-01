@@ -14,9 +14,12 @@ impl Bond {
     }
 
     /// Returns the order of this Bond. Elided, Single, Up, Down,
-    /// and Aromatic kinds return 1. The rest return the bond multiplicity.
+    /// and Aromatic kinds return 1. Any returns 0, as its order is unknown, so it
+    /// doesn't affect the number of implicit hydrogens. This is the same as in
+    /// RDKit. The rest return the bond multiplicity.
     pub const fn order(&self) -> u8 {
         match &self.kind {
+            BondKind::Any => 0,
             BondKind::Elided
             | BondKind::Single
             | BondKind::Up
@@ -61,6 +64,7 @@ mod tests {
     #[test]
     fn test_order_multiple() {
         let cases = [
+            (BondKind::Any, 0),
             (BondKind::Single, 1),
             (BondKind::Double, 2),
             (BondKind::Triple, 3),

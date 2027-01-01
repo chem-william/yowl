@@ -12,6 +12,9 @@ pub enum BondKind {
     Aromatic,
     Up,
     Down,
+    /// A bond of unknown order, written as `~`. This is an extension that RDKit
+    /// also supports, and not part of OpenSMILES.
+    Any,
 }
 
 impl BondKind {
@@ -27,6 +30,7 @@ impl BondKind {
             Self::Aromatic => Self::Aromatic,
             Self::Up => Self::Down,
             Self::Down => Self::Up,
+            Self::Any => Self::Any,
         }
     }
 }
@@ -42,6 +46,7 @@ impl fmt::Display for BondKind {
             Self::Up => write!(f, "/"),
             Self::Down => write!(f, "\\"),
             Self::Aromatic => write!(f, ":"),
+            Self::Any => write!(f, "~"),
         }
     }
 }
