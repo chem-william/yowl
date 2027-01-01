@@ -112,7 +112,7 @@ jobs:
     # https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability
     strategy:
       matrix:
-        msrv: ["1.77.2"] # keep in sync with rust-version in Cargo.toml
+        msrv: ["1.81"] # keep in sync with rust-version in Cargo.toml
     name: ubuntu / ${{ matrix.msrv }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  #v7.0.1

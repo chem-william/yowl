@@ -7,16 +7,16 @@ repository = "https://github.com/chem-william/yowl/"
 keywords = ["chemistry", "parser", "smiles"]
 categories = ["parser-implementations", "science", "text-processing"]
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.81"
 readme = "README.md"
 
 [dependencies]
 mendeleev = "0.8.4"
-thiserror = "2.0.18"
+thiserror = "2.0.30"
 
 [dev-dependencies]
 pretty_assertions = "1.4.1"
-criterion = "0.8.1"
+criterion = "0.8.2"
 
 [[bench]]
 name = "benchmark"
